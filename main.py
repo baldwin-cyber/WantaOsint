@@ -33,12 +33,9 @@ def _locate_package():
         current = os.path.dirname(current)
         if not current:
             break
-        for name in ("wanta_osint",):
-            candidate = os.path.join(current, name)
-            if os.path.isdir(candidate):
-                return current
-        candidate = os.path.join(current, "src", "wanta_osint")
-        if os.path.isdir(candidate):
+        if os.path.isdir(os.path.join(current, "wanta_osint")):
+            return current
+        if os.path.isdir(os.path.join(current, "src", "wanta_osint")):
             return os.path.join(current, "src")
     return None
 
@@ -50,6 +47,7 @@ if _PACKAGE_ROOT and _PACKAGE_ROOT not in sys.path:
 from kivy.app import App  # noqa: E402
 from kivy.clock import Clock  # noqa: E402
 from kivy.core.window import Window  # noqa: E402
+from kivy.metrics import dp  # noqa: E402
 from kivy.uix.boxlayout import BoxLayout  # noqa: E402
 from kivy.uix.button import Button  # noqa: E402
 from kivy.uix.label import Label  # noqa: E402
@@ -109,17 +107,15 @@ class WantaRoot(BoxLayout):
         self.status = Label(text="Hazir", size_hint_y=None, height=dp(26), halign="left", valign="middle")
         self.add_widget(self.status)
 
-        self.output = Label(
-            text="",
-            halign="left",
-            valign="top",
-            size_hint_y=None,
-            markup=True,
-        )
-        scroll = ScrollView()
-        scroll.add_widget(self.output)
-        self.add_widget(scroll)
+        self.output = Label(text="", halign="left", valign="top", size_hint_y=None, markup=False)
+        self.output.bind(width=self._on_width)
+        self.scroll = ScrollView()
+        self.scroll.add_widget(self.output)
+        self.add_widget(self.scroll)
         self._lines = []
+
+    def _on_width(self, _instance, value):
+        self.output.text_size = (value, None)
 
     def _module_key(self):
         for label, key in MODULES:
@@ -157,7 +153,7 @@ class WantaRoot(BoxLayout):
             self.status.text = "Hata"
             return
         lines = []
-        for item in result.findings[:120]:
+        for item in result.findings[:150]:
             lines.append("[{}] {}\n    {}".format(item.severity, item.title, str(item.value)[:90]))
         self._lines = lines
         self._update("\n".join(lines) if lines else "Bulgu bulunamadi")
@@ -165,27 +161,34 @@ class WantaRoot(BoxLayout):
             result.module, len(result.findings), result.duration)
 
     def _update(self, text):
-        Clock.schedule_once(lambda dt: setattr(self.output, "text", text), 0)
+        def apply(_dt):
+            self.output.text = text
+            self.output.text_size = (max(self.output.width, 100), None)
+            self.output.height = max(self.output.texture_size[1], 120)
+
+        Clock.schedule_once(apply, 0)
 
     def save_result(self, *_args):
         if not self._lines:
             self.status.text = "Kaydedilecek sonuc yok"
             return
-        from android.storage import app_storage_path  # type: ignore
+        folder = None
+        try:
+            from android.storage import app_storage_path  # type: ignore
 
-        path = os.path.join(app_storage_path(), "wanta_osint_sonuc.txt")
+            folder = app_storage_path()
+        except Exception:
+            try:
+                folder = App.get_running_app().user_data_dir
+            except Exception:
+                folder = os.getcwd()
+        path = os.path.join(folder or os.getcwd(), "wanta_osint_sonuc.txt")
         try:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("\n".join(self._lines))
             self.status.text = "Kaydedildi: {}".format(path)
         except Exception as exc:
             self.status.text = "Kaydedilemedi: {}".format(exc)
-
-
-def dp(value):
-    from kivy.metrics import dp as _dp
-
-    return _dp(value)
 
 
 class WantaApp(App):

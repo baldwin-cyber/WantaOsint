@@ -26,3 +26,8 @@ android.accept_sdk_license = True
 [buildozer]
 log_level = 2
 warn_on_root = 0
+
+# p4a master surumu Python 3.14recipe'sini getiriyor ve Kivy derlemesi
+# Cython API uyumsuzlugu ile kiliyor. v2024.01.21 Python 3.11.5 kullanir
+# ve Kivy 2.3.0 ile sorunsuz derlenir.
+p4a.branch = v2024.01.21

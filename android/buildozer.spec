@@ -10,7 +10,7 @@ source.exclude_patterns = .git,.github,tests,build,dist,__pycache__,*.pyc,*.spec
 
 version = 1.0.0
 
-requirements = python3,kivy==2.3.0,requests,pillow,dnspython
+requirements = python3,kivy==2.3.0,requests,dnspython
 
 orientation = portrait
 fullscreen = 0

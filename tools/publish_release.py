@@ -110,6 +110,14 @@ def push_code(token: str, owner: str, name: str) -> None:
 
 
 def create_release(token: str, owner: str, name: str, tag: str, body: str) -> dict:
+    existing = requests.get(
+        API + "/repos/{}/{}/releases/tags/{}".format(owner, name, tag),
+        headers=headers(token),
+        timeout=60,
+    )
+    if existing.status_code == 200:
+        print("Release zaten var, yeniden kullanilacak:", existing.json()["html_url"])
+        return existing.json()
     response = requests.post(
         API + "/repos/{}/{}/releases".format(owner, name),
         headers=headers(token),
@@ -129,8 +137,13 @@ def create_release(token: str, owner: str, name: str, tag: str, body: str) -> di
     raise SystemExit(1)
 
 
-def upload_asset(token: str, owner: str, name: str, release_id: int, path: str, asset_name: str) -> None:
-    url = API + "/repos/{}/{}/releases/{}/assets".format(owner, name, release_id)
+def upload_asset(token: str, owner: str, name: str, release_id: int, path: str, asset_name: str,
+                   upload_url: str = "") -> None:
+    if upload_url:
+        url = upload_url.split("{")[0]
+    else:
+        url = "https://uploads.github.com/repos/{}/{}/releases/{}/assets".format(
+            owner, name, release_id)
     with open(path, "rb") as handle:
         response = requests.post(
             url,
@@ -166,7 +179,7 @@ def main() -> int:
     if not args.skip_push:
         push_code(token, owner, args.repo)
 
-    body = [
+    body = "\n".join([
         "## Wanta OSINT v1.0.0",
         "",
         "Acik kaynakli, tamamen ucretsiz istihbarat toplama araci.",
@@ -187,11 +200,12 @@ def main() -> int:
         "Kurulum: pip install -r requirements.txt  ardindan  python launcher.py",
         "",
         "Kaynak kod: MIT lisansli, katkiya acik.",
-    ].join("\n")
+    ])
 
     release = create_release(token, owner, args.repo, args.tag, body)
     if os.path.isfile(args.exe):
-        upload_asset(token, owner, args.repo, release["id"], args.exe, "WantaOsint.exe")
+        upload_asset(token, owner, args.repo, release["id"], args.exe, "WantaOsint.exe",
+                    upload_url=release.get("upload_url", ""))
     else:
         print("EXE bulunamadi, varlik yuklenmedi:", args.exe)
 

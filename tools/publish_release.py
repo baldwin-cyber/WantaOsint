@@ -1,0 +1,203 @@
+"""GitHub'a acik kaynak yayin araci: repo olusturur, kod push eder, release yapar.
+
+Kullanim:
+    python tools/publish_release.py --repo WantaOsint --tag v1.0.0
+
+Token masaustundeki github_token.txt dosyasindan okunur.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import os
+import subprocess
+import sys
+
+import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+API = "https://api.github.com"
+
+
+def read_token() -> str:
+    home = os.path.expanduser("~")
+    for name in ("Desktop", "Masaustu"):
+        path = os.path.join(home, name, "github_token.txt")
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as handle:
+                value = handle.read().strip()
+            if value:
+                return value
+    env = os.environ.get("GITHUB_TOKEN", "").strip()
+    if env:
+        return env
+    raise SystemExit("github_token.txt bulunamadi")
+
+
+def headers(token: str) -> dict:
+    return {
+        "Authorization": "Bearer {}".format(token),
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "wanta-osint-publisher",
+    }
+
+
+def git(token: str, *args, check=True):
+    auth = base64.b64encode("x-access-token:{}".format(token).encode()).decode()
+    command = ["git", "-c", "http.extraheader=AUTHORIZATION: basic {}".format(auth)] + list(args)
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        print("GIT HATA:", " ".join(args))
+        print(result.stdout)
+        print(result.stderr)
+        raise SystemExit(result.returncode)
+    return result
+
+
+def token_owner(token: str) -> str:
+    response = requests.get(API + "/user", headers=headers(token), timeout=60)
+    return response.json()["login"]
+
+
+def ensure_repo(token: str, owner: str, name: str, description: str) -> dict:
+    response = requests.post(
+        API + "/user/repos",
+        headers=headers(token),
+        json={
+            "name": name,
+            "description": description,
+            "private": False,
+            "auto_init": False,
+            "has_wiki": True,
+            "has_issues": True,
+            "topics": ["osint", "python", "security", "tkinter", "android", "open-source"],
+        },
+        timeout=60,
+    )
+    if response.status_code == 201:
+        print("Repo olusturuldu:", response.json()["html_url"])
+        return response.json()
+    if response.status_code == 422:
+        print("Repo zaten var, mevcut olan kullanilacak")
+        return requests.get(
+            API + "/repos/{}/{}".format(owner, name), headers=headers(token), timeout=60
+        ).json()
+    print("Repo hatasi:", response.status_code, response.text[:400])
+    raise SystemExit(1)
+
+
+def push_code(token: str, owner: str, name: str) -> None:
+    git(token, "init", "-b", "main")
+    git(token, "config", "user.name", owner)
+    git(token, "config", "user.email", "{}@users.noreply.github.com".format(owner))
+    git(token, "config", "core.autocrlf", "false")
+    git(token, "add", "-A")
+    status = git(token, "status", "--short")
+    if status.stdout.strip():
+        git(
+            token,
+            "commit",
+            "-m",
+            "Wanta OSINT v1.0.0 - acik kaynakli OSINT masaustu ve Android uygulamasi",
+        )
+    remote = "https://github.com/{}/{}.git".format(owner, name)
+    git(token, "remote", "remove", "origin", check=False)
+    git(token, "remote", "add", "origin", remote)
+    git(token, "push", "-u", "origin", "main")
+    print("Kod push edildi:", remote)
+
+
+def create_release(token: str, owner: str, name: str, tag: str, body: str) -> dict:
+    response = requests.post(
+        API + "/repos/{}/{}/releases".format(owner, name),
+        headers=headers(token),
+        json={
+            "tag_name": tag,
+            "name": "Wanta OSINT {}".format(tag),
+            "body": body,
+            "draft": False,
+            "prerelease": False,
+        },
+        timeout=60,
+    )
+    if response.status_code in (200, 201):
+        print("Release olusturuldu:", response.json()["html_url"])
+        return response.json()
+    print("Release hatasi:", response.status_code, response.text[:300])
+    raise SystemExit(1)
+
+
+def upload_asset(token: str, owner: str, name: str, release_id: int, path: str, asset_name: str) -> None:
+    url = API + "/repos/{}/{}/releases/{}/assets".format(owner, name, release_id)
+    with open(path, "rb") as handle:
+        response = requests.post(
+            url,
+            params={"name": asset_name},
+            headers=dict(headers(token), **{"Content-Type": "application/octet-stream"}),
+            data=handle,
+            timeout=900,
+        )
+    if response.status_code in (200, 201):
+        print("Varlik yuklendi:", asset_name, round(os.path.getsize(path) / 1048576, 1), "MB")
+        return
+    print("Varlik yukleme hatasi:", response.status_code, response.text[:300])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", default="WantaOsint")
+    parser.add_argument("--tag", default="v1.0.0")
+    parser.add_argument("--exe", default=os.path.join(ROOT, "dist", "WantaOsint.exe"))
+    parser.add_argument("--skip-push", action="store_true")
+    args = parser.parse_args()
+
+    token = read_token()
+    owner = token_owner(token)
+    print("Hesap:", owner)
+
+    ensure_repo(
+        token,
+        owner,
+        args.repo,
+        "Wanta OSINT - ucretsiz ve acik kaynakli OSINT toplama araci (masaustu + Android)",
+    )
+    if not args.skip_push:
+        push_code(token, owner, args.repo)
+
+    body = [
+        "## Wanta OSINT v1.0.0",
+        "",
+        "Acik kaynakli, tamamen ucretsiz istihbarat toplama araci.",
+        "",
+        "**Bu surumde:**",
+        "- Kullanici adi taramasi (60+ platform)",
+        "- E-posta OSINT (MX, SPF, DMARC, Gravatar, disposable tespiti)",
+        "- Alan adi (WHOIS, DNS, TLS, parmak izi, subdomain, port tarama)",
+        "- IP (konum, ISP/ASN, proxy tespiti), Telefon, Gorsel/EXIF/GPS, Dosya karmalari",
+        "- 30+ dork sablonu, DuckDuckGo/Bing/Google News arama, Wayback arsiv analizi",
+        "- GitHub profili & e-posta arama, sizinti kesfi (HIBP parola API)",
+        "- Vaka yonetimi + HTML/CSV/Markdown rapor ciktisi",
+        "",
+        "**Varliklar:**",
+        "- WantaOsint.exe - Windows masaustu uygulamasi (Tkinter arayuz)",
+        "- WantaOsint-1.0.0.apk - Android uygulamasi (Kivy arayuz)",
+        "",
+        "Kurulum: pip install -r requirements.txt  ardindan  python launcher.py",
+        "",
+        "Kaynak kod: MIT lisansli, katkiya acik.",
+    ].join("\n")
+
+    release = create_release(token, owner, args.repo, args.tag, body)
+    if os.path.isfile(args.exe):
+        upload_asset(token, owner, args.repo, release["id"], args.exe, "WantaOsint.exe")
+    else:
+        print("EXE bulunamadi, varlik yuklenmedi:", args.exe)
+
+    print("TAMAMLANDI")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

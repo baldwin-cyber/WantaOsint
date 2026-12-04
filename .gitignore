@@ -6,6 +6,7 @@ venv/
 build/dist/
 build/pyinstaller/
 build/cli_test.json
+build/exe_check.json
 build/assets/
 dist/
 *.spec.bak

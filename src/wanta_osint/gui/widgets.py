@@ -6,24 +6,15 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Iterable, List, Optional, Tuple
 
-COLORS = {
-    "bg": "#0d1117",
-    "panel": "#161b22",
-    "panel2": "#11161d",
-    "fg": "#e6edf3",
-    "muted": "#8b949e",
-    "accent": "#58a6ff",
-    "green": "#7ee787",
-    "border": "#30363d",
-    "critical": "#ff7b72",
-    "high": "#ffa657",
-    "medium": "#f2cc60",
-    "low": "#7ee787",
-    "info": "#79c0ff",
-}
+from .theme import DARK, palette
+
+# Aktif tema; apply_theme() ile guncellenir.
+COLORS: dict = dict(DARK)
 
 
-def apply_theme(root: tk.Misc) -> ttk.Style:
+def apply_theme(root: tk.Misc, name: str = "dark") -> ttk.Style:
+    """Temayi uygular ve COLORS sozlugunu gunceller."""
+    COLORS.update(palette(name))
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
@@ -35,14 +26,19 @@ def apply_theme(root: tk.Misc) -> ttk.Style:
     style.configure("Panel.TFrame", background=COLORS["panel"])
     style.configure("TLabel", background=COLORS["bg"], foreground=COLORS["fg"])
     style.configure("Muted.TLabel", background=COLORS["bg"], foreground=COLORS["muted"])
-    style.configure("Title.TLabel", background=COLORS["bg"], foreground=COLORS["fg"], font=("Segoe UI", 17, "bold"))
+    style.configure("Title.TLabel", background=COLORS["bg"], foreground=COLORS["fg"], font=("Segoe UI", 16, "bold"))
     style.configure("Sub.TLabel", background=COLORS["bg"], foreground=COLORS["muted"], font=("Segoe UI", 9))
+    style.configure("Side.TLabel", background=COLORS["panel"], foreground=COLORS["muted"], font=("Segoe UI", 8, "bold"))
+    style.configure("SideTitle.TLabel", background=COLORS["panel"], foreground=COLORS["fg"], font=("Segoe UI", 10, "bold"))
+    style.configure("SideHead.TLabel", background=COLORS["panel"], foreground=COLORS["accent"], font=("Segoe UI", 8, "bold"))
     style.configure("TLabelframe", background=COLORS["bg"], foreground=COLORS["accent"])
     style.configure("TLabelframe.Label", background=COLORS["bg"], foreground=COLORS["accent"])
-    style.configure("TButton", background="#21262d", foreground=COLORS["fg"], padding=(12, 6))
-    style.map("TButton", background=[("active", "#30363d")])
-    style.configure("Accent.TButton", background="#1f6feb", foreground="#ffffff", padding=(14, 7))
-    style.map("Accent.TButton", background=[("active", "#388bfd")])
+    style.configure("TButton", background=COLORS["hover"], foreground=COLORS["fg"], padding=(12, 6))
+    style.map("TButton", background=[("active", COLORS["border"])])
+    style.configure("Accent.TButton", background=COLORS["selected"], foreground="#ffffff", padding=(14, 7))
+    style.map("Accent.TButton", background=[("active", COLORS["accent"])])
+    style.configure("Ghost.TButton", background=COLORS["bg"], foreground=COLORS["muted"], padding=(8, 4))
+    style.map("Ghost.TButton", background=[("active", COLORS["hover"])], foreground=[("active", COLORS["fg"])])
     style.configure("TEntry", fieldbackground=COLORS["panel"], foreground=COLORS["fg"], insertcolor=COLORS["fg"])
     style.configure("TCombobox", fieldbackground=COLORS["panel"], foreground=COLORS["fg"])
     style.configure("TCheckbutton", background=COLORS["bg"], foreground=COLORS["fg"])
@@ -53,15 +49,16 @@ def apply_theme(root: tk.Misc) -> ttk.Style:
     style.map("TNotebook.Tab", background=[("selected", COLORS["bg"])], foreground=[("selected", COLORS["fg"])])
     style.configure("Treeview", background=COLORS["panel2"], fieldbackground=COLORS["panel2"],
                     foreground=COLORS["fg"], rowheight=24, borderwidth=0)
-    style.map("Treeview", background=[("selected", "#1f6feb")], foreground=[("selected", "#ffffff")])
+    style.map("Treeview", background=[("selected", COLORS["selected"])], foreground=[("selected", "#ffffff")])
     style.configure("Treeview.Heading", background=COLORS["panel"], foreground=COLORS["green"], relief="flat")
-    style.configure("TProgressbar", background="#1f6feb", troughcolor=COLORS["panel"])
+    style.configure("TProgressbar", background=COLORS["accent"], troughcolor=COLORS["panel"])
     style.configure("TListbox", background=COLORS["panel2"], foreground=COLORS["fg"])
+    style.configure("TSeparator", background=COLORS["border"])
     return style
 
 
 class ResultTree(ttk.Frame):
-    """Bulgu sonuclarini gosteren agac tablosu."""
+    """Bulgu sonuclarini gosteren, canli filtreleyebilen agac tablosu."""
 
     COLUMNS = ("baslik", "deger", "onem", "guven", "kaynak")
 
@@ -69,6 +66,8 @@ class ResultTree(ttk.Frame):
         super().__init__(master)
         self.on_open = on_open
         self._rows: List[dict] = []
+        self._all_rows: List[dict] = []
+        self._filter = ""
         self.tree = ttk.Treeview(self, columns=self.COLUMNS, show="headings", height=height, selectmode="browse")
         headings = {
             "baslik": ("Baslik", 300),
@@ -86,24 +85,18 @@ class ResultTree(ttk.Frame):
         scroll.grid(row=0, column=1, sticky="ns")
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
+        self.apply_palette()
+        self.tree.bind("<Double-1>", self._double_click)
+        self.tree.bind("<Return>", self._double_click)
+
+    def apply_palette(self) -> None:
         for name, color in (("critical", COLORS["critical"]), ("high", COLORS["high"]),
                             ("medium", COLORS["medium"]), ("low", COLORS["low"]),
                             ("info", COLORS["info"])):
             self.tree.tag_configure(name, foreground=color)
-        self.tree.bind("<Double-1>", self._double_click)
-        self.tree.bind("<Return>", self._double_click)
 
     def _double_click(self, _event=None):
-        selection = self.tree.selection()
-        if not selection:
-            return
-        item = selection[0]
-        index = int(self.tree.item(item, "values")[0]) if False else None
-        values = self.tree.item(item, "values")
-        try:
-            row = self._rows[int(values[5])]
-        except Exception:
-            row = None
+        row = self.selected_row()
         if row and self.on_open:
             self.on_open(row)
 
@@ -112,8 +105,12 @@ class ResultTree(ttk.Frame):
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-    def set_rows(self, rows: Iterable[dict]) -> None:
+    def _render(self) -> None:
         self.clear()
+        rows = self._all_rows
+        if self._filter:
+            needle = self._filter
+            rows = [row for row in rows if needle in self._haystack(row)]
         for index, row in enumerate(rows):
             severity = str(row.get("severity", "info")).lower()
             self._rows.append(row)
@@ -125,11 +122,42 @@ class ResultTree(ttk.Frame):
                 row.get("url", ""),
                 index,
             )
-            self.tree.insert("", "end", values=values, tags=(severity if severity in
-                             ("critical", "high", "medium", "low", "info") else "info",))
+            tag = severity if severity in ("critical", "high", "medium", "low", "info") else "info"
+            self.tree.insert("", "end", values=values, tags=(tag,))
+
+    @staticmethod
+    def _haystack(row: dict) -> str:
+        parts = [row.get("title", ""), row.get("value", ""), row.get("url", ""),
+                 row.get("detail", ""), row.get("severity", ""), row.get("confidence", "")]
+        return " ".join(str(item) for item in parts).lower()
+
+    def set_rows(self, rows: Iterable[dict]) -> None:
+        self._all_rows = list(rows)
+        self._filter = ""
+        self._render()
+
+    def set_filter(self, text: str) -> None:
+        self._filter = (text or "").strip().lower()
+        self._render()
+
+    def filter_text(self) -> str:
+        return self._filter
+
+    def selected_row(self) -> Optional[dict]:
+        selection = self.tree.selection()
+        if not selection:
+            return None
+        values = self.tree.item(selection[0], "values")
+        try:
+            return self._rows[int(values[5])]
+        except Exception:
+            return None
 
     def row_count(self) -> int:
         return len(self._rows)
+
+    def total_count(self) -> int:
+        return len(self._all_rows)
 
 
 class DetailView(tk.Frame):
@@ -137,8 +165,7 @@ class DetailView(tk.Frame):
 
     def __init__(self, master, height: int = 9):
         super().__init__(master)
-        self.text = tk.Text(self, height=height, wrap="word", bg=COLORS["panel2"], fg=COLORS["fg"],
-                            insertbackground=COLORS["fg"], relief="flat", borderwidth=0,
+        self.text = tk.Text(self, height=height, wrap="word", relief="flat", borderwidth=0,
                             font=("Cascadia Mono", 9))
         scroll = ttk.Scrollbar(self, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=scroll.set)
@@ -146,7 +173,11 @@ class DetailView(tk.Frame):
         scroll.grid(row=0, column=1, sticky="ns")
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
+        self.apply_palette()
         self.text.configure(state="disabled")
+
+    def apply_palette(self) -> None:
+        self.text.configure(bg=COLORS["panel2"], fg=COLORS["fg"], insertbackground=COLORS["fg"])
 
     def show(self, text: str) -> None:
         self.text.configure(state="normal")
@@ -158,6 +189,41 @@ class DetailView(tk.Frame):
         self.show("")
 
 
+class Tooltip:
+    """Dugmelerin uzerinde kayan ipucu kutusu."""
+
+    def __init__(self, widget: tk.Widget, text: str):
+        self.widget = widget
+        self.text = text
+        self.window: Optional[tk.Toplevel] = None
+        widget.bind("<Enter>", self._show, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+
+    def _show(self, _event=None) -> None:
+        if self.window or not self.text:
+            return
+        try:
+            x = self.widget.winfo_rootx() + 12
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+            self.window = tk.Toplevel(self.widget)
+            self.window.wm_overrideredirect(True)
+            self.window.configure(bg=COLORS["border"])
+            label = tk.Label(self.window, text=self.text, bg=COLORS["panel"], fg=COLORS["fg"],
+                             justify="left", padx=8, pady=4, font=("Segoe UI", 9))
+            label.pack()
+            self.window.geometry("+{}+{}".format(x, y))
+        except Exception:
+            self.window = None
+
+    def _hide(self, _event=None) -> None:
+        if self.window:
+            try:
+                self.window.destroy()
+            except Exception:
+                pass
+            self.window = None
+
+
 def labeled_entry(parent, label: str, default: str = "", width: int = 38) -> Tuple[ttk.Frame, tk.StringVar]:
     frame = ttk.Frame(parent)
     frame.grid_columnconfigure(1, weight=1)
@@ -166,15 +232,6 @@ def labeled_entry(parent, label: str, default: str = "", width: int = 38) -> Tup
     entry = ttk.Entry(frame, textvariable=var, width=width)
     entry.grid(row=0, column=1, sticky="ew")
     return frame, var
-
-
-def file_row(parent, label: str, command: Callable[[], None], var: tk.StringVar) -> ttk.Frame:
-    frame = ttk.Frame(parent)
-    frame.grid_columnconfigure(1, weight=1)
-    ttk.Label(frame, text=label, width=18, anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 8))
-    ttk.Entry(frame, textvariable=var, state="readonly").grid(row=0, column=1, sticky="ew")
-    ttk.Button(frame, text="Sec...", command=command, width=8).grid(row=0, column=2, padx=(8, 0))
-    return frame
 
 
 def ask_open_file(parent, var: tk.StringVar, filetypes=None) -> None:

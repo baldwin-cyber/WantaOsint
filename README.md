@@ -51,6 +51,46 @@ sekmesinden girilir; girilmezse ilgili kontroller "anahtar gerekli" olarak atlan
 
 ---
 
+## Arayuz ve Menu Yapisi
+
+Masaustu arayuzu (Tkinter) sekmeli yapinin uzerine tam bir menu mimarisi ekler:
+
+| Katman | Icerik |
+|---|---|
+| **Menu cubugu** | `Dosya` (vaka, rapor, cikis), `Duzen` (filtre, kopyalama, ayarlar), `Gorunum` (panel ve tema anahtarlari, sekme gezinme, tam ekran), `Araclar` (tarama, kapsamli/toplu tarama, modul secimi, son islemler, API testi, gunluk), `Yardim` (kilavuz, surum, depo, hakkinda) |
+| **Arac cubugu** | Hizli hedef kutusu + `Tara`, canli filtre kutusu + `Temizle`, `Rapor` / `Ayarlar` / `Gunluk` butonlari, aktif vaka etiketi |
+| **Kenar cubugu** | Kategorili arac listesi (Kimlik, Ag, Medya, Arama, Vaka) + arac arama kutusu |
+| **Sekmeler** | 14 arac paneli; kenar cubugundan veya `Araclar > Modul Sec ve Tara` ile gecilir |
+| **Detay paneli** | Secili satirin ayrintisi; `Ctrl+D` ile acilir/kapanir |
+| **Sag tik menusu** | Kaynagi ac, deger/satir/JSON kopyala, basliga gore filtrele, deger icin dork ac, ayrinti |
+| **Durum cubugu** | Islem durumu, ilerleme cubugu, toplam bulgu sayisi |
+
+**Tarama modlari**
+
+- `F5` - bulundugun sekmeyi tara
+- `Ctrl+Shift+S` - **Kapsamli tarama**: hedef tipine gore birden fazla modul tek seferde calisir
+  (e-posta -> email/leaks/search, IP -> ip/search, alan adi -> domain/dorks/archive/search,
+  diger -> usernames/github/dorks/search)
+- `Ctrl+Shift+T` - **Toplu tarama**: birden fazla hedefi tek modulde sirayla tarar
+
+**Klavye kisayollari**
+
+| Kisayol | Islev |
+|---|---|
+| `Ctrl+N` / `Ctrl+Shift+L` | Yeni vaka / vaka listesi |
+| `Ctrl+S` | Sonuclari vakaya kaydet |
+| `Ctrl+F` / `Esc` | Filtreye git / filtreyi temizle |
+| `Ctrl+C` / `Ctrl+Shift+C` | Secili satiri / tum sonuclari kopyala |
+| `Ctrl+B` / `Ctrl+T` / `Ctrl+D` | Kenar cubugu / sekme seridi / detay paneli |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Onceki / sonraki sekme |
+| `F5` / `Ctrl+Shift+S` / `Ctrl+Shift+T` | Sekme taramasi / kapsamli / toplu tarama |
+| `Ctrl+L` / `F1` / `F11` | Gunluk / kilavuz / tam ekran |
+
+**Gorunum**: `Gorunum > Tema` ile koyu ve aydinlik tema arasinda gecis yapilir; secim
+`settings.json` dosyasina yazilir ve uygulama yeniden acildiginda korunur.
+
+---
+
 ## Kurulum
 
 ```
@@ -100,7 +140,7 @@ WantaOsint/
 |   +-- platforms.py        # 60+ platform kayitlari
 |   +-- core/               # ag, bulgu modeli, vaka veritabani, rapor, veri tablolari
 |   +-- modules/            # 12 OSINT modulu
-|   +-- gui/                # Tkinter arayuzu (14 sekme)
+|   +-- gui/                # menu, kenar cubugu, tema, arac cubugu, 14 sekme
 +-- android/               # Buildozer yapilandirmasi
 +-- build/                 # PyInstaller spec + ikon + derleme betigi
 +-- tests/                 # canli ag ve GUI dogrulama testleri
@@ -112,6 +152,8 @@ WantaOsint/
 ```
 python tests/smoke_check.py   # canli ag dogrulamasi (her modul)
 python tests/gui_smoke.py     # arayuz dogrulamasi
+python tests/gui_menu.py      # menu cubugu / kenar cubugu / filtre / tema dogrulamasi
+python tests/case_flow.py     # vaka olustur -> kaydet -> listele -> raporla -> sil
 ```
 
 ## Yasal Uyari

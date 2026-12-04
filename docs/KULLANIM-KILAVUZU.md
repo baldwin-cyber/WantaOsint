@@ -9,7 +9,8 @@ nasil kullanacagini adim adim anlatir.
 
 **Windows:**
 1. Masaustundeki `WantaOsint.exe` dosyasina cift tiklayin.
-2. Uygulama acilir; ust tarafta 14 sekme gorulur.
+2. Uygulama acilir: ustte menu cubugu ve arac cubugu, solda kenar cubugu,
+   ortada 14 arac sekmesi, altta durum cubugu.
 3. Kurulum gerekmez - Python da gerekmez, tek dosyadır (26 MB).
 
 **Kaynak koddan calistirma:**
@@ -19,7 +20,7 @@ pip install -r requirements.txt
 python launcher.py
 ```
 
-**Android:** `WantaOsint-1.0.0.apk` dosyasini telefona indirip "bilinmeyen kaynaklardan
+**Android:** `WantaOsint-1.1.0.apk` dosyasini telefona indirip "bilinmeyen kaynaklardan
 yükleme" iznini vererek kurun. INTERNET izni uygulamanin ilk acilista sorulur.
 
 ---
@@ -47,12 +48,68 @@ yükleme" iznini vererek kurun. INTERNET izni uygulamanin ilk acilista sorulur.
 
 ## 3. Temel Kullanim Akisi
 
-1. Hedefi ilgili sekmenin ust kutusuna yazin.
+1. Hedefi ilgili sekmenin ust kutusuna yazin (veya arac cubugundaki **Hizli hedef**
+   kutusuna yazip **Tara** deyin - hedef tipi otomatik secilir).
 2. Isterseniz secenekleri isaretleyin (orn. "Derin tarama", platform gruplari).
-3. Sag ustteki **Tara** butonuna basin.
+3. Sag ustteki **Tara** butonuna basin (veya `F5`).
 4. Sonuclar tabloyu dolar; bir satira cift tiklayinca detay panelinde acilir.
-5. Gerekirse **Vaka / Rapor** sekmesinden vaka olusturup **Sonuclari kaydet** deyin.
-6. **HTML / CSV / Markdown** butonlariyla raporu disa aktarin.
+5. Sag tik menusunden satiri kopyalayabilir, kaynagi tarayicida acabilir veya
+   o basliga gore filtre uygulayabilirsiniz.
+6. Gerekirse **Vaka / Rapor** sekmesinden vaka olusturup **Sonuclari kaydet** deyin.
+7. **HTML / CSV / Markdown** butonlariyla (veya `Dosya > Rapor Olustur`) raporu disa aktarin.
+
+### 3.1 Menu Cubugu
+
+| Menu | Icerik |
+|---|---|
+| **Dosya** | Yeni vaka, vaka listesi, sonuclari vakaya kaydet, rapor olustur (HTML/CSV/MD), cikti klasorunu ac, cikis |
+| **Duzen** | Filtreye git, filtreyi temizle, tum/secili sonuclari kopyala, JSON kopyala, secili bulgu icin dork ac, ayarlar |
+| **Gorunum** | Kenar cubugu / sekme seridi / detay paneli ac-kapa, koyu-aydinlik tema, onceki-sonraki sekme, tam ekran |
+| **Araclar** | Bulundugun sekmeyi tara, kapsamli tarama, toplu tarama, modul sec ve tara, son islemler, API anahtarlarini test et, gunluk |
+| **Yardim** | Kullanim kilavuzu, surum bilgisi, GitHub deposu, hakkinda |
+
+### 3.2 Kenar Cubugu ve Arama
+
+Sol taraftaki kenar cubugu araclari kategoriler halinde listeler (Kimlik, Ag, Medya,
+Arama, Vaka). Ustteki arama kutusuna yazarak listeyi daraltabilirsiniz; bir araca
+tikladiginizda ilgili sekme acilir ve hedef kutusuna odaklanir.
+
+### 3.3 Tarama Modlari
+
+| Mod | Kisayol | Aciklama |
+|---|---|---|
+| Sekme taramasi | `F5` | Yalnizca acik olan sekmenin modulunu calistirir |
+| Kapsamli tarama | `Ctrl+Shift+S` | Tek hedef, hedef tipine gore coklu modul: e-posta -> email/leaks/search, IP -> ip/search, alan adi -> domain/dorks/archive/search, diger -> usernames/github/dorks/search |
+| Toplu tarama | `Ctrl+Shift+T` | Acikilan pencereye her satira bir hedef yazilir; secilen modul tum hedeflerde sirayla calisir ve sonuclar tek tabloda toplanir |
+
+### 3.4 Canli Filtre
+
+Arac cubugundaki **Filtre** kutusuna yazdiginiz her harf aktif sekmenin sonuc
+tablosunu aninda daraltir (`Ctrl+F` kutuya odaklanir, `Esc` temizler). Filtre yalnizca
+gorunumu etkiler; kaydedilen bulgular degismez.
+
+### 3.5 Klavye Kisayollari
+
+| Kisayol | Islev |
+|---|---|
+| `Ctrl+N` | Yeni vaka |
+| `Ctrl+Shift+L` | Vaka listesi |
+| `Ctrl+S` | Sonuclari vakaya kaydet |
+| `Ctrl+F` / `Esc` | Filtreye git / filtreyi temizle |
+| `Ctrl+C` / `Ctrl+Shift+C` | Secili satiri / tum sonuclari kopyala |
+| `Ctrl+B` / `Ctrl+T` / `Ctrl+D` | Kenar cubugu / sekme seridi / detay paneli |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Onceki / sonraki sekme |
+| `F5` | Bulundugun sekmeyi tara |
+| `Ctrl+Shift+S` / `Ctrl+Shift+T` | Kapsamli / toplu tarama |
+| `Ctrl+,` | Ayarlar |
+| `Ctrl+L` | Gunluk |
+| `F1` | Kullanim kilavuzu |
+| `F11` | Tam ekran |
+
+### 3.6 Tema
+
+`Gorunum > Tema` altindan **Koyu** ve **Aydinlik** tema arasinda gecis yapilir. Secim
+`settings.json` dosyasina kaydedilir ve uygulama yeniden acildiginda korunur.
 
 ---
 
@@ -103,6 +160,8 @@ python launcher.py --module ip --target 8.8.8.8 --quiet
 # testler
 python tests/smoke_check.py    # canli ag dogrulamasi
 python tests/gui_smoke.py      # arayuz dogrulamasi
+python tests/gui_menu.py       # menu / kenar cubugu / filtre / tema dogrulamasi
+python tests/case_flow.py      # vaka akisi dogrulamasi
 
 # EXE derle
 cd build && powershell -ExecutionPolicy Bypass -File build_exe.ps1
@@ -112,7 +171,7 @@ pip install buildozer cython
 cd android && buildozer android debug
 
 # GitHub'a yayinla
-python tools/publish_release.py --repo WantaOsint --tag v1.0.0
+python tools/publish_release.py --repo WantaOsint --tag v1.1.0
 python tools/push.py "degisiklik mesaji"
 python tools/ci_status.py      # CI durumu
 ```

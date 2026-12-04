@@ -1,7 +1,7 @@
 """GitHub'a acik kaynak yayin araci: repo olusturur, kod push eder, release yapar.
 
 Kullanim:
-    python tools/publish_release.py --repo WantaOsint --tag v1.0.0
+    python tools/publish_release.py --repo WantaOsint --tag v1.1.0
 
 Token masaustundeki github_token.txt dosyasindan okunur.
 """
@@ -18,6 +18,16 @@ import requests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "https://api.github.com"
+
+
+def app_version() -> str:
+    """Surumu src/wanta_osint/version.py icinden okur."""
+    path = os.path.join(ROOT, "src", "wanta_osint", "version.py")
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("__version__"):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return "0.0.0"
 
 
 def read_token() -> str:
@@ -88,7 +98,7 @@ def ensure_repo(token: str, owner: str, name: str, description: str) -> dict:
     raise SystemExit(1)
 
 
-def push_code(token: str, owner: str, name: str) -> None:
+def push_code(token: str, owner: str, name: str, message: str) -> None:
     git(token, "init", "-b", "main")
     git(token, "config", "user.name", owner)
     git(token, "config", "user.email", "{}@users.noreply.github.com".format(owner))
@@ -100,7 +110,7 @@ def push_code(token: str, owner: str, name: str) -> None:
             token,
             "commit",
             "-m",
-            "Wanta OSINT v1.0.0 - acik kaynakli OSINT masaustu ve Android uygulamasi",
+            message,
         )
     remote = "https://github.com/{}/{}.git".format(owner, name)
     git(token, "remote", "remove", "origin", check=False)
@@ -161,7 +171,8 @@ def upload_asset(token: str, owner: str, name: str, release_id: int, path: str, 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default="WantaOsint")
-    parser.add_argument("--tag", default="v1.0.0")
+    version = app_version()
+    parser.add_argument("--tag", default="v" + version)
     parser.add_argument("--exe", default=os.path.join(ROOT, "dist", "WantaOsint.exe"))
     parser.add_argument("--skip-push", action="store_true")
     args = parser.parse_args()
@@ -177,14 +188,19 @@ def main() -> int:
         "Wanta OSINT - ucretsiz ve acik kaynakli OSINT toplama araci (masaustu + Android)",
     )
     if not args.skip_push:
-        push_code(token, owner, args.repo)
+        push_code(token, owner, args.repo,
+                  "Wanta OSINT {} - acik kaynakli OSINT masaustu ve Android uygulamasi".format(args.tag))
 
     body = "\n".join([
-        "## Wanta OSINT v1.0.0",
+        "## Wanta OSINT {}".format(args.tag),
         "",
         "Acik kaynakli, tamamen ucretsiz istihbarat toplama araci.",
         "",
         "**Bu surumde:**",
+        "- Gelismis menu yapisi: menu cubugu (Dosya / Duzen / Gorunum / Araclar / Yardim)",
+        "- Kategorili kenar cubugu + arac arama kutusu, hizli hedef ve canli filtre cubugu",
+        "- Kapsamli tarama (tek hedef, coklu modul) ve toplu tarama (coklu hedef)",
+        "- Koyu / aydinlik tema, panel ac-kapa, tam ekran, klavye kisayollari, sag tik menusu",
         "- Kullanici adi taramasi (60+ platform)",
         "- E-posta OSINT (MX, SPF, DMARC, Gravatar, disposable tespiti)",
         "- Alan adi (WHOIS, DNS, TLS, parmak izi, subdomain, port tarama)",
@@ -195,7 +211,7 @@ def main() -> int:
         "",
         "**Varliklar:**",
         "- WantaOsint.exe - Windows masaustu uygulamasi (Tkinter arayuz)",
-        "- WantaOsint-1.0.0.apk - Android uygulamasi (Kivy arayuz)",
+        "- WantaOsint-{}.apk - Android uygulamasi (Kivy arayuz)".format(version),
         "",
         "Kurulum: pip install -r requirements.txt  ardindan  python launcher.py",
         "",

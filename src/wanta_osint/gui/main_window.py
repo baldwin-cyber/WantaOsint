@@ -16,14 +16,22 @@ from tkinter import ttk
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
+from ..core.bridge import Bridge
+from ..core.cache import default_cache
+from ..core.compare import compare_cases, format_text as compare_text
+from ..core.export import to_jsonld, to_stix
 from ..core.findings import Result
 from ..core.net import Http
-from ..core.report import build_csv, build_html, build_markdown
+from ..core.report import build_csv, build_html, build_markdown, write_print_report
 from ..core.store import Store
+from ..core.updater import check as update_check, download as update_download
 from ..core.utils import app_data_dir, now_iso, stamp
+from ..core.watchlist import Watchlist
 from ..version import APP_NAME, __version__
 from . import menu as menu_module
+from . import panels
 from . import tabs
+from .graph import build_graph
 from .sidebar import Sidebar
 from .widgets import COLORS, apply_theme, error, info, warn
 
@@ -32,6 +40,10 @@ GUIDE_URL = REPO_URL + "/blob/main/docs/KULLANIM-KILAVUZU.md"
 
 TAB_SPECS = [
     ("target", "Genis Tarama", tabs.build_target_tab),
+    ("intel", "Derin Kaynaklar", panels.build_intel_tab),
+    ("correlate", "Hesap Eslestirme", panels.build_correlate_tab),
+    ("activity", "Aktiflik Analizi", panels.build_activity_tab),
+    ("social", "Sosyal Medya (Tarayici)", panels.build_social_tab),
     ("usernames", "Kullanici Adi", tabs.build_username_tab),
     ("email", "E-posta", tabs.build_email_tab),
     ("phone", "Telefon", tabs.build_phone_tab),
@@ -39,13 +51,23 @@ TAB_SPECS = [
     ("ip", "IP Adresi", tabs.build_ip_tab),
     ("mailtrace", "E-posta Baslik Izi", tabs.build_mailtrace_tab),
     ("search", "Web Aramasi", tabs.build_search_tab),
+    ("dorkscan", "Dork Tarayici", panels.build_dorkscan_tab),
     ("media", "Gorsel / Dosya", tabs.build_media_tab),
+    ("timeline", "Zaman Cizelgesi", panels.build_timeline_tab),
+    ("graph", "Iliski Agi", panels.build_graph_tab),
     ("report", "Vaka / Rapor", tabs.build_report_tab),
+    ("compare", "Vaka Karsilastirma", panels.build_compare_tab),
+    ("watch", "Izleme Listesi", panels.build_watch_tab),
+    ("bridge", "Telefon Koprusu", panels.build_bridge_tab),
     ("settings", "Ayarlar", tabs.build_settings_tab),
 ]
 
 SCAN_MODULES = [
     ("target", "Genis Tarama"),
+    ("intel", "Derin Kaynaklar"),
+    ("correlate", "Hesap Eslestirme"),
+    ("activity", "Aktiflik Analizi"),
+    ("social", "Sosyal Medya (Tarayici)"),
     ("usernames", "Kullanici Adi"),
     ("email", "E-posta"),
     ("phone", "Telefon"),
@@ -53,10 +75,11 @@ SCAN_MODULES = [
     ("ip", "IP Adresi"),
     ("mailtrace", "E-posta Baslik Izi"),
     ("search", "Web Aramasi"),
+    ("dorkscan", "Dork Tarayici"),
     ("media", "Gorsel / Dosya"),
 ]
 
-PASSIVE_TABS = ("report", "settings")
+PASSIVE_TABS = ("report", "settings", "timeline", "graph", "compare", "watch", "bridge")
 
 
 def settings_path() -> str:
@@ -76,6 +99,10 @@ def load_settings() -> dict:
         "sidebar": True,
         "detail": True,
         "show_queries": False,
+        "use_cache": True,
+        "rate_limit": 0.3,
+        "bridge_port": 8765,
+        "bridge_token": "",
         "recent": [],
     }
     try:
@@ -94,6 +121,8 @@ class App:
         self.settings = load_settings()
         self.results: List[Result] = []
         self.store = Store()
+        self.watchlist = Watchlist()
+        self.bridge: Optional[Bridge] = None
         self.case_id: Optional[int] = None
         self.panels: Dict[str, object] = {}
         self.tab_order: List[str] = []
@@ -162,8 +191,24 @@ class App:
             ("HTML", lambda: self.export_report("html")),
             ("CSV", lambda: self.export_report("csv")),
             ("Markdown", lambda: self.export_report("md")),
+            ("PDF (yazdir)", lambda: self.export_report("pdf")),
+            ("STIX", self.export_stix),
+            ("JSON-LD", self.export_jsonld),
         ):
-            ttk.Button(report.options, text=label, command=command).pack(side="left", padx=(0, 8))
+            ttk.Button(report.options, text=label, command=command).pack(side="left", padx=(0, 6))
+
+        settings_panel = self.panels.get("settings")
+        if settings_panel is not None:
+            for label, command in (
+                ("Onbellegi temizle", self.clear_cache),
+                ("Onbellek bilgisi", self.show_cache_stats),
+                ("Guncelleme kontrolu", self.check_updates),
+            ):
+                ttk.Button(settings_panel.options, text=label,
+                           command=command).pack(side="left", padx=(0, 6))
+
+        self.watch_refresh()
+        self.bridge_refresh()
 
         if not self.settings.get("detail", True):
             self.toggle_detail()
@@ -424,11 +469,17 @@ class App:
     # tarama
     # ------------------------------------------------------------------
     def make_http(self) -> Http:
+        try:
+            rate_limit = float(self.settings.get("rate_limit", 0.3) or 0)
+        except Exception:
+            rate_limit = 0.0
         return Http(
             timeout=int(self.settings.get("timeout", 15) or 15),
             proxy=(self.settings.get("proxy") or "").strip() or None,
             workers=int(self.settings.get("workers", 12) or 12),
             user_agent=(self.settings.get("user_agent") or "").strip() or None,
+            use_cache=bool(self.settings.get("use_cache", True)),
+            rate_limit=rate_limit,
         )
 
     def module_entries(self):
@@ -501,6 +552,39 @@ class App:
             from ..modules import dorks
 
             return dorks.run(http, target)
+        if module == "intel":
+            from ..modules import intel
+
+            return intel.run(http, target, sources=options.get("sources"), progress=progress)
+        if module == "correlate":
+            from ..modules import correlate
+
+            try:
+                limit = int(options.get("variants", 4) or 4)
+            except Exception:
+                limit = 4
+            return correlate.run(http, target, variants_limit=limit, progress=progress)
+        if module == "activity":
+            from ..modules import activity
+
+            return activity.run(http, target, progress=progress)
+        if module == "social":
+            from ..modules import social
+
+            return social.run(http, target, platforms=options.get("platforms"), progress=progress)
+        if module == "dorkscan":
+            from ..modules import dorkscan
+
+            try:
+                max_dorks = int(options.get("max_dorks", 8) or 8)
+            except Exception:
+                max_dorks = 8
+            return dorkscan.run(http, target, engines=options.get("engines")
+                                or ["DuckDuckGo", "Bing"], max_dorks=max_dorks, progress=progress)
+        if module == "timeline":
+            from ..modules import timeline as timeline_module
+
+            return timeline_module.run(http, target, progress=progress)
         return Result(module=module, target=target)
 
     def dispatch(self, panel) -> Result:
@@ -531,6 +615,23 @@ class App:
             options["engines"] = [name for key, name in
                                   (("ddg", "DuckDuckGo"), ("bing", "Bing"), ("news", "Google News"))
                                   if flag(key, True)]
+        elif panel.module == "dorkscan":
+            options["engines"] = [name for key, name in
+                                  (("ddg", "DuckDuckGo"), ("bing", "Bing"))
+                                  if flag(key, True)]
+            options["max_dorks"] = vars_.get("max_dorks").get() if vars_.get("max_dorks") else 8
+        elif panel.module == "intel":
+            if flag("auto", True):
+                options["sources"] = None
+            else:
+                options["sources"] = [key[4:] for key, var in vars_.items()
+                                      if key.startswith("src_") and hasattr(var, "get") and var.get()]
+        elif panel.module == "correlate":
+            options["variants"] = vars_.get("variants").get() if vars_.get("variants") else 4
+        elif panel.module == "social":
+            options["platforms"] = [name for key, name in
+                                    (("tiktok", "TikTok"), ("instagram", "Instagram"))
+                                    if flag(key, True)]
         return self.scan_module(panel.module, target, options)
 
     def run_tool(self, panel) -> None:
@@ -589,6 +690,11 @@ class App:
         self.log(summary)
         for message in result.errors[:5]:
             self.log("  hata: {}".format(message))
+        try:
+            self.refresh_graph()
+            self.refresh_timeline()
+        except Exception as exc:
+            self.log("Gorunum yenileme hatasi: {}".format(exc))
 
     def scan_active(self) -> None:
         key = self.active_key()
@@ -734,6 +840,18 @@ class App:
         if queries_var is not None:
             self.settings["show_queries"] = bool(queries_var.get())
 
+        cache_var = values.get("use_cache")
+        if cache_var is not None:
+            self.settings["use_cache"] = bool(cache_var.get())
+
+        rate_var = values.get("rate_limit")
+        if rate_var is not None:
+            try:
+                self.settings["rate_limit"] = max(0.0, float(rate_var.get() or 0))
+            except ValueError:
+                error(self.root, "Bekleme suresi sayi olmali.")
+                return
+
         try:
             os.makedirs(self.settings.get("output_dir", ""), exist_ok=True)
         except Exception:
@@ -822,6 +940,18 @@ class App:
         name = "wanta-osint-{}.{}".format(stamp(), "html" if fmt == "html" else fmt)
         path = os.path.join(base_dir, name)
         title = "{} - OSINT Raporu".format(now_iso())
+        if fmt == "pdf":
+            path = os.path.join(base_dir, "wanta-osint-{}-yazdir.html".format(stamp()))
+            write_print_report(path, self.results, title)
+            self.status_var.set("Yazdirilabilir rapor olusturuldu: {}".format(path))
+            self.log("PDF raporu hazirlandi: {}".format(path))
+            try:
+                webbrowser.open("file:///" + path.replace("\\", "/"))
+            except Exception:
+                pass
+            info(self.root, "Rapor tarayicida acildi.\n\nYazdirma penceresinde hedef olarak "
+                            "'PDF olarak kaydet' secin.\n\nDosya: {}".format(path))
+            return
         if fmt == "csv":
             content = build_csv(self.results)
         elif fmt == "md":
@@ -835,7 +965,465 @@ class App:
         info(self.root, "Rapor kaydedildi:\n{}".format(path))
         self.open_path(base_dir)
 
+    # ------------------------------------------------------------------
+    # zaman cizelgesi ve iliski agi
+    # ------------------------------------------------------------------
+    def refresh_timeline(self) -> None:
+        panel = self.panels.get("timeline")
+        if panel is None:
+            return
+        from ..modules import timeline as timeline_module
+
+        try:
+            events = timeline_module.build_timeline(self.results)
+        except Exception as exc:
+            self.log("Zaman cizelgesi hatasi: {}".format(exc))
+            return
+        panel.timeline.set_events(events)
+        self.notify("Zaman cizelgesi: {} olay".format(len(events)))
+
+    def run_timeline_scan(self, target: str) -> None:
+        target = (target or "").strip()
+        if not target:
+            warn(self.root, "Once bir hedef girin.")
+            return
+        if self._busy:
+            warn(self.root, "Baska bir tarama devam ediyor.")
+            return
+        self._busy = True
+        self.progress.start(12)
+        self.status_var.set("Zaman cizelgesi taraniyor...")
+
+        def worker():
+            try:
+                result = self.scan_module("timeline", target)
+            except Exception as exc:
+                result = Result(module="timeline", target=target)
+                result.error(str(exc))
+                result.finish()
+            self.root.after(0, lambda: self.finish_timeline(result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_timeline(self, result: Result) -> None:
+        self._busy = False
+        self.progress.stop()
+        self.results.append(result)
+        if self.case_id:
+            try:
+                self.store.save_result(self.case_id, result)
+            except Exception as exc:
+                self.log("Vaka kaydi hatasi: {}".format(exc))
+        events = result.meta.get("zaman_cizelgesi") or []
+        panel = self.panels.get("timeline")
+        if panel is not None:
+            panel.timeline.set_events(events)
+        self.counter_var.set("{} tarama / {} bulgu".format(
+            len(self.results), sum(len(item.real_findings()) for item in self.results)))
+        self.status_var.set("Zaman cizelgesi: {} olay | {:.1f} sn".format(
+            len(events), result.duration))
+        self.log("Zaman cizelgesi tamamlandi: {} olay".format(len(events)))
+
+    def refresh_graph(self) -> None:
+        panel = self.panels.get("graph")
+        if panel is None:
+            return
+        try:
+            graph = build_graph(self.results)
+        except Exception as exc:
+            self.log("Grafik hatasi: {}".format(exc))
+            return
+        panel.graph.set_graph(graph)
+        self.notify("Iliski agi: {} dugum, {} baglanti".format(
+            len(graph["dugumler"]), len(graph["kenarlar"])))
+
+    # ------------------------------------------------------------------
+    # vaka karsilastirma
+    # ------------------------------------------------------------------
+    def run_compare(self, first: str, second: str) -> None:
+        def parse(value):
+            text = str(value or "").strip()
+            if not text.startswith("#"):
+                return None
+            try:
+                return int(text[1:].split()[0])
+            except Exception:
+                return None
+
+        left, right = parse(first), parse(second)
+        panel = self.panels.get("compare")
+        if not left or not right:
+            warn(self.root, "Iki vaka secin.")
+            return
+        if left == right:
+            warn(self.root, "Farkli iki vaka secin.")
+            return
+        try:
+            report = compare_cases(self.store, left, right)
+        except Exception as exc:
+            error(self.root, "Karsilastirma hatasi: {}".format(exc))
+            return
+        if panel is not None:
+            from .panels import _set_text
+
+            _set_text(panel.compare_text, compare_text(report))
+        self.notify("Karsilastirma tamamlandi: %{} benzerlik".format(report.get("oran", 0)))
+
+    # ------------------------------------------------------------------
+    # izleme listesi
+    # ------------------------------------------------------------------
+    def watch_refresh(self) -> None:
+        panel = self.panels.get("watch")
+        if panel is None or not hasattr(panel, "watch_tree"):
+            return
+        tree = panel.watch_tree
+        tree.delete(*tree.get_children())
+        try:
+            rows = self.watchlist.list()
+        except Exception as exc:
+            self.log("Izleme listesi okunamadi: {}".format(exc))
+            return
+        for row in rows:
+            tree.insert("", "end", values=(
+                row.get("id"), row.get("ad"), row.get("modul"), row.get("hedef"),
+                row.get("son_sayi", 0), row.get("son_kontrol") or "-"))
+
+    def watch_add(self, module: str, target: str) -> None:
+        target = (target or "").strip()
+        if not target:
+            warn(self.root, "Hedef bos.")
+            return
+        try:
+            watch_id = self.watchlist.add(target, module or "target", target)
+        except Exception as exc:
+            error(self.root, "Eklenemedi: {}".format(exc))
+            return
+        self.watch_refresh()
+        self.notify("Izleme listesine eklendi (#{}): {} / {}".format(watch_id, module, target))
+
+    def _watch_selected(self):
+        panel = self.panels.get("watch")
+        if panel is None or not hasattr(panel, "watch_tree"):
+            return None
+        selection = panel.watch_tree.selection()
+        if not selection:
+            return None
+        values = panel.watch_tree.item(selection[0], "values")
+        if not values:
+            return None
+        try:
+            return int(values[0]), str(values[3]), str(values[2])
+        except Exception:
+            return None
+
+    def watch_remove_selected(self) -> None:
+        selected = self._watch_selected()
+        if not selected:
+            warn(self.root, "Once bir satir secin.")
+            return
+        watch_id = selected[0]
+        try:
+            self.watchlist.remove(watch_id)
+        except Exception as exc:
+            error(self.root, "Silinemedi: {}".format(exc))
+            return
+        self.watch_refresh()
+        self.notify("Izleme kaydi silindi (#{})".format(watch_id))
+
+    def watch_scan_selected(self) -> None:
+        selected = self._watch_selected()
+        if not selected:
+            warn(self.root, "Once bir satir secin.")
+            return
+        _watch_id, target, module = selected
+        panel = self.panels.get(module)
+        if panel is None:
+            warn(self.root, "Bu modul icin sekme yok: {}".format(module))
+            return
+        var = panel.vars.get("target")
+        if var is not None and hasattr(var, "set"):
+            var.set(target)
+        self.show_tab(module)
+        self.run_tool(panel)
+
+    def watch_check(self) -> None:
+        if self._busy:
+            warn(self.root, "Baska bir islem devam ediyor.")
+            return
+        self._busy = True
+        self.progress.start(12)
+        self.status_var.set("Izleme listesi kontrol ediliyor...")
+
+        def worker():
+            try:
+                reports = self.watchlist.check_all(
+                    lambda module, target: self.scan_module(module, target),
+                    progress=self.progress_message)
+            except Exception as exc:
+                reports = [{"hata": str(exc)}]
+            self.root.after(0, lambda: self.finish_watch_check(reports))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_watch_check(self, reports: List[dict]) -> None:
+        self._busy = False
+        self.progress.stop()
+        self.watch_refresh()
+        lines = []
+        changed = 0
+        for report in reports:
+            if report.get("hata"):
+                lines.append("{} / {} -> HATA: {}".format(
+                    report.get("modul", "?"), report.get("hedef", "?"), report["hata"]))
+                continue
+            if report.get("degisim"):
+                changed += 1
+                lines.append("DEGISIKLIK: {} ({}) | +{} yeni, -{} silinen | onceki {} -> simdi {}".format(
+                    report.get("hedef"), report.get("modul"), report.get("eklenen"),
+                    report.get("silinen"), report.get("onceki_sayi"), report.get("sayi")))
+            else:
+                lines.append("degisiklik yok: {} ({}) | {} bulgu".format(
+                    report.get("hedef"), report.get("modul"), report.get("sayi")))
+        panel = self.panels.get("watch")
+        if panel is not None:
+            from .panels import _set_text
+
+            _set_text(panel.watch_text, "\n".join(lines) or "Izleme listesi bos.")
+        self.status_var.set("Izleme kontrolu tamamlandi: {} degisiklik".format(changed))
+        self.log("Izleme kontrolu: {} kayit, {} degisiklik".format(len(reports), changed))
+
+    # ------------------------------------------------------------------
+    # telefon koprusu
+    # ------------------------------------------------------------------
+    def _enrich_number(self, number: str) -> dict:
+        from ..modules import phone as phone_module
+
+        http = self.make_http()
+        try:
+            info_data = phone_module.normalize_number(number)
+            result = phone_module.run(http, number, search_enabled=True)
+        finally:
+            try:
+                http.close()
+            except Exception:
+                pass
+        findings = [{
+            "baslik": item.title,
+            "deger": str(item.value)[:200],
+            "url": item.url,
+            "onem": item.severity,
+        } for item in result.real_findings()[:40]]
+        return {
+            "ulke": info_data.get("country", ""),
+            "operator": info_data.get("operator", ""),
+            "hat_tipi": info_data.get("hat_tipi", ""),
+            "il": info_data.get("il", ""),
+            "bulgu_sayisi": len(findings),
+            "bulgular": findings,
+        }
+
+    def _bridge_reader(self) -> Optional[Bridge]:
+        if self.bridge is not None:
+            return self.bridge
+        try:
+            return Bridge(host="127.0.0.1", port=0, token="")
+        except Exception:
+            return None
+
+    def bridge_start(self, port: str, token: str, enrich: bool) -> None:
+        if self.bridge is not None and self.bridge.running:
+            warn(self.root, "Sunucu zaten acik.")
+            return
+        try:
+            port_number = int(str(port or 8765).strip())
+        except Exception:
+            error(self.root, "Port sayi olmali.")
+            return
+        self.settings["bridge_port"] = port_number
+        self.settings["bridge_token"] = token or ""
+        self.save_settings_file()
+        try:
+            self.bridge = Bridge(
+                host="0.0.0.0",
+                port=port_number,
+                token=token or "",
+                enrich_fn=self._enrich_number if enrich else None,
+                on_record=lambda _rid: self.root.after(0, self.bridge_refresh),
+            )
+            self.bridge.start()
+        except Exception as exc:
+            error(self.root, "Sunucu baslatilamadi: {}".format(exc))
+            self.bridge = None
+            return
+        self.bridge_refresh()
+        self.notify("Kopru sunucusu baslatildi: {}".format(self.bridge.lan_url()))
+
+    def bridge_stop(self) -> None:
+        if self.bridge is None:
+            self.notify("Sunucu zaten kapali.")
+            return
+        try:
+            self.bridge.stop()
+        except Exception as exc:
+            self.log("Kopru durdurma hatasi: {}".format(exc))
+        self.bridge = None
+        self.bridge_refresh()
+        self.notify("Kopru sunucusu durduruldu.")
+
+    def bridge_refresh(self) -> None:
+        panel = self.panels.get("bridge")
+        if panel is None or not hasattr(panel, "bridge_tree"):
+            return
+        from .panels import bridge_info_text
+
+        reader = self._bridge_reader()
+        panel.bridge_status.set(bridge_info_text(self.bridge))
+        tree = panel.bridge_tree
+        tree.delete(*tree.get_children())
+        if reader is None:
+            return
+        try:
+            rows = reader.records(0, 300)
+        except Exception as exc:
+            self.log("Kopru kayitlari okunamadi: {}".format(exc))
+            return
+        for row in rows:
+            tree.insert("", "end", values=(
+                row.get("id"), row.get("numara"), row.get("ad") or "-",
+                row.get("tur_tr") or row.get("tur"), row.get("sure"),
+                row.get("ulke") or "-", row.get("operator") or "-",
+                row.get("cihaz") or "-", row.get("cihaz_ip") or "-",
+                row.get("olusturma")))
+
+    def _bridge_selected(self):
+        panel = self.panels.get("bridge")
+        if panel is None or not hasattr(panel, "bridge_tree"):
+            return None
+        selection = panel.bridge_tree.selection()
+        if not selection:
+            return None
+        values = panel.bridge_tree.item(selection[0], "values")
+        if not values:
+            return None
+        try:
+            return int(values[0]), str(values[1])
+        except Exception:
+            return None
+
+    def bridge_scan_selected(self) -> None:
+        selected = self._bridge_selected()
+        if not selected:
+            warn(self.root, "Once bir cagri kaydi secin.")
+            return
+        _record_id, number = selected
+        panel = self.panels.get("phone")
+        if panel is None:
+            return
+        var = panel.vars.get("target")
+        if var is not None and hasattr(var, "set"):
+            var.set(number)
+        self.show_tab("phone")
+        self.run_tool(panel)
+
+    def bridge_delete_selected(self) -> None:
+        selected = self._bridge_selected()
+        if not selected:
+            warn(self.root, "Once bir cagri kaydi secin.")
+            return
+        record_id = selected[0]
+        reader = self._bridge_reader()
+        if reader is None:
+            return
+        try:
+            reader.delete(record_id)
+        except Exception as exc:
+            error(self.root, "Silinemedi: {}".format(exc))
+            return
+        self.bridge_refresh()
+        self.notify("Cagri kaydi silindi (#{})".format(record_id))
+
+    # ------------------------------------------------------------------
+    # disa aktarma / onbellek / guncelleme
+    # ------------------------------------------------------------------
+    def _export_json(self, payload: dict, suffix: str, label: str) -> None:
+        panel = self.panels["report"]
+        base_dir = panel.vars["output"].get().strip() or self.settings.get("output_dir") or app_data_dir()
+        try:
+            os.makedirs(base_dir, exist_ok=True)
+        except Exception:
+            base_dir = app_data_dir()
+        path = os.path.join(base_dir, "wanta-osint-{}.{}".format(stamp(), suffix))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, default=str)
+        self.status_var.set("{} disa aktarildi: {}".format(label, path))
+        self.log("{} disa aktarildi: {}".format(label, path))
+        info(self.root, "{} dosyasi kaydedildi:\n{}".format(label, path))
+        self.open_path(base_dir)
+
+    def export_stix(self) -> None:
+        if not self.results:
+            warn(self.root, "Once bir tarama calistirin.")
+            return
+        self._export_json(to_stix(self.results, "Wanta OSINT"), "stix.json", "STIX 2.1")
+
+    def export_jsonld(self) -> None:
+        if not self.results:
+            warn(self.root, "Once bir tarama calistirin.")
+            return
+        self._export_json(to_jsonld(self.results, "Wanta OSINT"), "jsonld.json", "JSON-LD")
+
+    def clear_cache(self) -> None:
+        try:
+            count = default_cache().clear()
+        except Exception as exc:
+            error(self.root, "Onbellek temizlenemedi: {}".format(exc))
+            return
+        self.notify("Onbellek temizlendi ({} kayit).".format(count))
+
+    def show_cache_stats(self) -> None:
+        try:
+            stats = default_cache().stats()
+        except Exception as exc:
+            error(self.root, "Onbellek okunamadi: {}".format(exc))
+            return
+        info(self.root, "Onbellek: {} kayit, {} MB".format(stats.get("kayit"), stats.get("boyut_mb")))
+
+    def check_updates(self) -> None:
+        self.status_var.set("Guncelleme kontrol ediliyor...")
+
+        def worker():
+            data = update_check()
+            self.root.after(0, lambda: self.show_update_result(data))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_update_result(self, data: dict) -> None:
+        status = data.get("durum")
+        if status == "guncel":
+            info(self.root, "Uygulama guncel (v{}).".format(data.get("mevcut")))
+            self.notify("Uygulama guncel.")
+            return
+        if status != "yeni_surum_var":
+            warn(self.root, "Guncelleme kontrol edilemedi.")
+            return
+        release = data.get("bilgi") or {}
+        assets = release.get("varliklar") or []
+        text = "Yeni surum bulundu: v{}\nMevcut surum: v{}\n\n{}".format(
+            data.get("yeni"), data.get("mevcut"), (release.get("notlar") or "")[:600])
+        if assets:
+            text += "\n\nVarliklar:\n" + "\n".join(
+                " - {} ({} bayt)".format(item.get("name"), item.get("size")) for item in assets)
+        from tkinter import messagebox
+
+        if messagebox.askyesno("Guncelleme", text + "\n\nSurum sayfasini acmak ister misiniz?"):
+            webbrowser.open(release.get("url") or REPO_URL)
+
     def on_close(self) -> None:
+        try:
+            if self.bridge is not None:
+                self.bridge.stop()
+        except Exception:
+            pass
         self.save_settings_file()
         self.root.destroy()
 

@@ -1,4 +1,4 @@
-"""Sol kenar cubugu: sade arac navigasyonu."""
+"""Sol kenar cubugu: sade arac navigasyonu (kaydirilabilir)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,9 @@ from .widgets import COLORS
 CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
     ("Hedef", [
         ("target", "Genis Tarama"),
+        ("intel", "Derin Kaynaklar"),
+        ("correlate", "Hesap Eslestirme"),
+        ("activity", "Aktiflik Analizi"),
     ]),
     ("Araclar", [
         ("usernames", "Kullanici Adi"),
@@ -20,10 +23,19 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("ip", "IP Adresi"),
         ("mailtrace", "E-posta Baslik Izi"),
         ("search", "Web Aramasi"),
+        ("dorkscan", "Dork Tarayici"),
         ("media", "Gorsel / Dosya"),
+        ("social", "Sosyal Medya"),
+    ]),
+    ("Gorunum", [
+        ("timeline", "Zaman Cizelgesi"),
+        ("graph", "Iliski Agi"),
     ]),
     ("Yonetim", [
         ("report", "Vaka / Rapor"),
+        ("compare", "Vaka Karsilastirma"),
+        ("watch", "Izleme Listesi"),
+        ("bridge", "Telefon Koprusu"),
         ("settings", "Ayarlar"),
     ]),
 ]
@@ -33,7 +45,7 @@ class Sidebar(ttk.Frame):
     """Araclari listeler ve secili olani vurgular."""
 
     def __init__(self, master, app):
-        super().__init__(master, width=206)
+        super().__init__(master, width=214)
         self.app = app
         self.buttons: Dict[str, tk.Button] = {}
         self.active = ""
@@ -44,8 +56,22 @@ class Sidebar(ttk.Frame):
                                      fg=COLORS["muted"], font=("Segoe UI", 8, "bold"), anchor="w")
         self.header_label.pack(fill="x")
 
-        self.body = tk.Frame(self, bg=COLORS["panel"])
-        self.body.pack(fill="both", expand=True, padx=6)
+        container = tk.Frame(self, bg=COLORS["panel"])
+        container.pack(fill="both", expand=True, padx=(6, 0))
+
+        self.canvas = tk.Canvas(container, bg=COLORS["panel"], highlightthickness=0,
+                                borderwidth=0, width=200)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.scroll = ttk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
+        self.scroll.pack(side="right", fill="y")
+        self.canvas.configure(yscrollcommand=self.scroll.set)
+
+        self.body = tk.Frame(self.canvas, bg=COLORS["panel"])
+        self._window = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
+        self.body.bind("<Configure>", self._on_body_configure)
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.canvas.bind("<Enter>", lambda _event: self.canvas.bind_all("<MouseWheel>", self._on_wheel))
+        self.canvas.bind("<Leave>", lambda _event: self.canvas.unbind_all("<MouseWheel>"))
 
         self.footer = tk.Frame(self, bg=COLORS["panel"])
         self.footer.pack(fill="x", padx=10, pady=8)
@@ -58,6 +84,24 @@ class Sidebar(ttk.Frame):
 
         self._rebuild()
 
+    def _on_body_configure(self, _event=None):
+        try:
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        except Exception:
+            pass
+
+    def _on_canvas_configure(self, event):
+        try:
+            self.canvas.itemconfigure(self._window, width=event.width)
+        except Exception:
+            pass
+
+    def _on_wheel(self, event):
+        try:
+            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
+
     def _rebuild(self) -> None:
         for child in self.body.winfo_children():
             child.destroy()
@@ -69,7 +113,7 @@ class Sidebar(ttk.Frame):
                 button = tk.Button(
                     self.body, text=label, anchor="w", relief="flat", bd=0,
                     bg=COLORS["panel"], fg=COLORS["fg"], activebackground=COLORS["selected"],
-                    activeforeground="#ffffff", font=("Segoe UI", 9), padx=8, pady=5,
+                    activeforeground="#ffffff", font=("Segoe UI", 9), padx=8, pady=4,
                     command=lambda k=key: self.app.show_tab(k),
                     cursor="hand2",
                 )
@@ -77,6 +121,7 @@ class Sidebar(ttk.Frame):
                 self.buttons[key] = button
         if self.active:
             self.set_active(self.active)
+        self._on_body_configure()
 
     def apply_palette(self) -> None:
         for frame in (self.header, self.body, self.footer):
@@ -85,6 +130,7 @@ class Sidebar(ttk.Frame):
             except Exception:
                 pass
         try:
+            self.canvas.configure(bg=COLORS["panel"])
             self.header_label.configure(bg=COLORS["panel"], fg=COLORS["muted"])
             self.case_label.configure(bg=COLORS["panel"], fg=COLORS["muted"])
         except Exception:
@@ -104,6 +150,11 @@ class Sidebar(ttk.Frame):
                 button.configure(bg=COLORS["selected"], fg="#ffffff")
             else:
                 button.configure(bg=COLORS["panel"], fg=COLORS["fg"])
+        if key in self.buttons:
+            try:
+                self.canvas.yview_moveto(0)
+            except Exception:
+                pass
 
     def set_case(self, text: str) -> None:
         self.case_var.set(text)

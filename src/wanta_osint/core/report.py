@@ -186,6 +186,65 @@ def build_markdown(results: Iterable[Result], title: str = "Wanta OSINT Raporu")
     return "\n".join(lines)
 
 
+
+
+# ------------------------------------------------------------------ yazdirma
+PRINT_CSS = """
+@media print {
+  body { background: #ffffff; color: #111111; font-size: 11pt; padding: 0; }
+  h1, h2, h3 { color: #111111; }
+  .cards { page-break-inside: avoid; }
+  .card { border: 1px solid #999999; background: #ffffff; }
+  .card .l { color: #555555; }
+  table { page-break-inside: auto; }
+  tr { page-break-inside: avoid; page-break-after: auto; }
+  th { background: #eeeeee; color: #111111; }
+  tr:nth-child(even) td { background: #fafafa; }
+  a { color: #111111; text-decoration: underline; }
+  .badge { border: 1px solid #333333; }
+  .footer { color: #555555; }
+  .no-print { display: none !important; }
+}
+.print-bar { margin: 0 0 18px; padding: 10px 14px; background: #161b22;
+             border: 1px solid #30363d; border-radius: 8px; font-size: 13px; }
+.print-bar button { background: #238636; color: #ffffff; border: 0; border-radius: 6px;
+                    padding: 6px 14px; font-size: 13px; cursor: pointer; }
+"""
+
+
+def build_print_html(results: Iterable[Result], title: str = "Wanta OSINT Raporu",
+                     subtitle: str = "") -> str:
+    """Yazdirmaya hazir HTML uretir (acildiginda yazdirma penceresini acar).
+
+    PDF uretmek icin yazdirma penceresinde "Hedef: PDF olarak kaydet" secilir.
+    Ek paket veya kutuphane gerekmez.
+    """
+    body = build_html(results, title, subtitle)
+    toolbar = (
+        '<div class="print-bar no-print">'
+        "<strong>PDF olarak kaydetmek icin:</strong> yazdirma penceresinde "
+        "hedef olarak <em>PDF olarak kaydet</em> secin. "
+        '<button onclick="window.print()">Yazdir / PDF</button>'
+        "</div>"
+    )
+    body = body.replace("</style>", PRINT_CSS + "</style>", 1)
+    body = body.replace("<body>", '<body onload="window.print()">' + toolbar, 1)
+    return body
+
+
+def write_print_report(path: str, results: Iterable[Result],
+                       title: str = "Wanta OSINT Raporu") -> str:
+    """Yazdirilabilir raporu dosyaya yazar ve yolunu dondurur."""
+    results = list(results)
+    content = build_print_html(results, title)
+    directory = os.path.dirname(os.path.abspath(path))
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    return path
+
+
 def write_report(path: str, results: Iterable[Result], title: str = "Wanta OSINT Raporu") -> str:
     results = list(results)
     lower = (path or "").lower()

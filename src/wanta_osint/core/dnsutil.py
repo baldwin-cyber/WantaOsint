@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import random
 import socket
+import string
 from typing import List, Tuple
 
 try:
@@ -52,6 +54,29 @@ def query(name: str, rtype: str = "A", timeout: float = 5.0) -> List[str]:
         except Exception:
             return []
     return []
+
+
+_HIJACK_CACHE = None
+
+
+def resolver_hijacks() -> bool:
+    """Yerel DNS cozucu var olmayan adlari cozuyor mu? (NXDOMAIN ele gecirme)
+
+    Bazi yonlendiriciler ve ISS'ler bulunamayan adlari reklam sayfasina
+    yonlendirir. Boyle bir cozucu ile "bu alt alan adi var mi" sorusu her zaman
+    EVET cevabi alir; bu yuzden sozluk tabanli subdomain kesfi ve DNSBL
+    sorgulari sahte sonuc uretir. Bu fonksiyon o durumu tespit eder.
+    """
+    global _HIJACK_CACHE
+    if _HIJACK_CACHE is None:
+        token = "".join(random.choice(string.ascii_lowercase) for _ in range(14))
+        _HIJACK_CACHE = bool(query("{}.invalid".format(token), "A"))
+    return _HIJACK_CACHE
+
+
+def reset_hijack_cache() -> None:
+    global _HIJACK_CACHE
+    _HIJACK_CACHE = None
 
 
 def resolve_ip(name: str) -> List[str]:

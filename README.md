@@ -74,6 +74,96 @@ Sonuc tablosunda ve raporda **gercekten gozlemlenmis** veriler yer alir:
 
 ---
 
+## v1.3.0 - 30 yeni ozellik
+
+**A. Yeni veri kaynaklari (anahtarsiz, hafif)**
+
+| # | Ozellik | Sekme / modul |
+|---|---|---|
+| 1 | Shodan InternetDB: acik port, servis, CVE | IP Adresi / shodan.py |
+| 2 | crt.sh: sertifika seffafligindan alt alan adi ve e-posta | Alan Adi / crtsh.py |
+| 3 | Common Crawl: gecmis web sayfalari | Alan Adi / commoncrawl.py |
+| 4 | archive.today: ikinci arsiv kaynagi | Alan Adi / archive.py |
+| 5 | SearXNG: anahtarsiz, cok motorlu arama | Web Aramasi / searx.py |
+| 6 | Wikidata + Wikipedia: isimden kisi arastirmasi | Derin Kaynaklar / people.py |
+| 7 | DNSBL: IP itibar kontrolu | IP Adresi / dnsbl.py |
+| 8 | RIPE / ARIN / APNIC: IP sahipligi (RDAP) | IP Adresi / whois.py |
+| 9 | Telegram: herkese acik kanal ve grup icerigi | Derin Kaynaklar / telegram.py |
+| 10 | Mastodon + Bluesky: federasyon aramasi | Derin Kaynaklar / fediverse.py |
+| 11 | GitHub: depolarda gizli anahtar / e-posta (maskeli) | Derin Kaynaklar / githubsecrets.py |
+| 12 | npm, PyPI, Docker Hub, Crates.io, RubyGems: iletisim bilgisi | Derin Kaynaklar / registries.py |
+
+**B. Mevcut modulleri guclendirme**
+
+| # | Ozellik | Nerede |
+|---|---|---|
+| 13 | Profil fotografi (avatar) eslestirme | Hesap Eslestirme |
+| 14 | Kullanici adi varyasyon uretici | Genis Tarama / derive.py |
+| 15 | Biyografi metni benzerligi ile eslestirme | Hesap Eslestirme |
+| 16 | Aktiflik saati ve saat dilimi tahmini | Aktiflik Analizi |
+| 17 | E-posta adresinden kullanici adi turetme | Genis Tarama / derive.py |
+| 18 | Genisletilmis ulke ve operator tablosu (~130 ulke, BTK guncel) | Telefon |
+| 19 | Dork Tarayici: dorklari gercekten calistirir | Dork Tarayici |
+| 20 | Alan adi icin birlesik zaman cizelgesi | Zaman Cizelgesi |
+| 21 | Alt alan adi icin pasif kaynak birlestirme | Alan Adi |
+
+**C. Yerel is akisi ve arayuz**
+
+| # | Ozellik | Nerede |
+|---|---|---|
+| 22 | Yerel onbellek (SQLite, TTL ayarli) | Ayarlar |
+| 23 | Akilli hiz sinirlama ve motor sagligi | Ayarlar |
+| 24 | Zaman cizelgesi gorunumu | Zaman Cizelgesi |
+| 25 | Iliski agi grafigi | Iliski Agi |
+| 26 | Vaka karsilastirma | Vaka Karsilastirma |
+| 27 | Izleme listesi ve degisiklik bildirimi | Izleme Listesi |
+| 28 | PDF rapor (tarayici yazdirma, ek kutuphane yok) | Vaka / Rapor |
+| 29 | STIX ve JSON-LD disa aktarma | Vaka / Rapor |
+| 30 | Otomatik guncelleme kontrolu | Ayarlar |
+
+---
+
+## Telefon Koprusu (cagri kayitlari)
+
+Telefondaki Wanta OSINT, cagri kayitlarini ayni Wi-Fi agindaki laptopa gonderir;
+laptop numarayi kaydeder ve istege bagli olarak zenginlestirir.
+
+- **Gonderilen:** numara, kayitli ad, cagri turu, sure, tarih.
+- **Gonderilmeyen: arayanin IP adresi.** GSM / VoIP aramalarda arayan tarafin IP
+  adresi aliciya ulasmaz; hicbir yazilim bunu elde edemez.
+- **Guvenlik:** jeton uretilirse X-Wanta-Token zorunludur; jeton bos ise sunucu
+  yalnizca 127.0.0.1 uzerinden yanit verir. Kopru internete acilmaz.
+
+Ayrinti: [docs/KULLANIM-KILAVUZU.md](docs/KULLANIM-KILAVUZU.md) bolum 11.
+
+---
+
+## Sosyal Medya (TikTok / Instagram - tarayici ile)
+
+TikTok ve Instagram otomatik HTTP isteklerini engeller. Bu yuzden **Sosyal Medya**
+sekmesi sistemdeki Google Chrome'u kullanir: sayfayi tarayiciya yukletir, gercekten
+okur ve raporlar.
+
+- **Hesap var mi:** bulundu / bulunamadi / dogrulanamadi. Veri okunamazsa (giris duvari,
+  captcha, engel) "dogrulanamadi" der; tahmin yurutulmez.
+- **Okunan veriler:** gorunen ad, biyografi, takipci ve takip sayisi, begeni ve video
+  sayisi (TikTok), dogrulanmis rozet, gizli hesap durumu, biyografi baglantilari (Instagram),
+  platformun verdigi kullanici kimlik numarasi.
+- **Hesap ne zaman acildi:** TikTok'ta sayfa icinde gomulu createTime alani hesabin gercek
+  acilis zamanini verir; son takma ad degisikligi de okunur. Instagram'in cikis yapilmis
+  sayfasinda acilis tarihi yoktur; uygulama "sayfada yok" diye raporlar, tahmin yurutmez.
+- **En eski arsiv kaydi:** Wayback'teki en eski kopya, hesabin en gec o tarihte var
+  oldugunu gosterir (iki platform icin de).
+- **Biyografide iletisim:** biyografi metninde gercekten gecen e-posta ve telefon
+  numaralari raporlanir.
+- **Kurulum gerekmez:** ek kutuphane yok; yalnizca sistemde Chrome (veya Edge) olmali.
+- **Profil ayrilmis:** kullanicinin kendi Chrome profili kullanilmaz; ayri bir profil
+  dizini kullanilir, giris bilgileri ve gecmis karismaz.
+- **Elle kontrol:** sekmedeki "TikTok'u tarayicida ac" ve "Instagram'i tarayicida ac"
+  dugmeleri sayfayi normal tarayicida acar.
+
+---
+
 ## Arayuz
 
 Sade tasarim: menu cubugu ve arac cubugu yoktur.
@@ -128,6 +218,7 @@ derleyip GitHub Release'e yukler.
     +-- src/wanta_osint/
     |   +-- cli.py              # Komut satiri arayuzu
     |   +-- platforms.py        # 80 platform kayit defteri
+    |   +-- calllog.py          # Android cagri kaydi okuma + kopruye gonderme
     |   +-- core/               # ag, bulgu modeli, vaka veritabani, rapor, veri tablolari
     |   +-- modules/            # OSINT modulleri (deep, target, mailtrace, usernames, ...)
     |   +-- gui/                # sade Tkinter arayuzu
@@ -143,6 +234,8 @@ derleyip GitHub Release'e yukler.
     python tests/gui_menu.py      # sade arayuz + kisayollar + sorgu filtresi
     python tests/case_flow.py     # vaka olustur -> kaydet -> listele -> raporla -> sil
     python tests/deep_check.py    # derin profil + baslik izi + gercek sonuc kurali
+    python tests/features_check.py  # 30 yeni ozellik (cevrimdisi); --live ile canli kaynaklar
+    python tests/gui_features.py    # 20 sekme + grafik + zaman cizelgesi + kopru
 
 ## Yasal Uyari
 

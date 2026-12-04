@@ -128,3 +128,76 @@ def run(http: Http, domain: str, limit: int = 300) -> Result:
     result.meta = {"alan_adi": domain, "yakalama": len(rows), "benzersiz_url": len(uniques)}
     result.finish()
     return result
+
+
+# ---------------------------------------------------------------- archive.ph
+ARCHIVE_TODAY_NEWEST = "https://archive.ph/newest/{}"
+ARCHIVE_TODAY_HOME = "https://archive.ph/{}"
+
+
+def _strip_scheme(value: str) -> str:
+    return (value or "").replace("https://", "").replace("http://", "").strip("/")
+
+
+def archive_today(http: Http, target: str) -> str:
+    """archive.ph / archive.today anlik kopyasi varsa URL'sini dondurur."""
+    target = (target or "").strip()
+    if not target:
+        return ""
+    candidates = [target]
+    if "://" not in target:
+        candidates = ["https://{}/".format(target), "http://{}/".format(target)]
+    for candidate in candidates:
+        try:
+            response = http.get(ARCHIVE_TODAY_NEWEST.format(candidate), timeout=25,
+                                allow_redirects=True)
+        except Exception:
+            continue
+        final = response.final_url or ""
+        if response.ok and "archive.ph" in final and "/newest/" not in final:
+            return final
+        if response.ok and response.text and "no results" in response.text.lower():
+            return ""
+    return ""
+
+
+def run_archive_today(http: Http, target: str) -> Result:
+    """archive.ph kaydi arar (Wayback'ten bagimsiz ikinci arsiv kaynagi)."""
+    result = Result(module="archive", target=target)
+    target = (target or "").strip()
+    if not target:
+        result.error("hedef bos")
+        return result.finish()
+    snapshot = archive_today(http, target)
+    home = ARCHIVE_TODAY_HOME.format(_strip_scheme(target))
+    if snapshot:
+        result.add(
+            Finding(
+                module="archive",
+                title="archive.ph anlik kopyasi bulundu",
+                value=snapshot,
+                url=snapshot,
+                severity="low",
+                confidence="high",
+                detail="archive.today / archive.ph uzerinde bu adresin kayitli bir kopyasi var",
+            )
+        )
+    else:
+        result.add(
+            Finding(
+                module="archive",
+                title="archive.ph kopyasi bulunamadi",
+                value=target,
+                url=home,
+                severity="info",
+                confidence="medium",
+                detail="archive.ph bu adres icin kayitli bir anlik kopya dondurmedi",
+                kind="info",
+            )
+        )
+    result.add_query("archive.ph arama sayfasi", target, url=home,
+                     detail="Tum kopyalari tarayicida gorun")
+    result.meta = {"hedef": target, "kopya": snapshot}
+    result.finish()
+    return result
+

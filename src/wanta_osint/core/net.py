@@ -13,6 +13,9 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from .cache import default_cache
+from .health import RateLimiter
+
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0",
@@ -62,6 +65,10 @@ class Http:
         user_agent: Optional[str] = None,
         headers: Optional[dict] = None,
         retries: int = 2,
+        cache: Any = None,
+        limiter: Any = None,
+        use_cache: bool = False,
+        rate_limit: float = 0.0,
     ) -> None:
         self.timeout = int(timeout or DEFAULT_TIMEOUT)
         self.proxy = proxy or ""
@@ -71,6 +78,10 @@ class Http:
         self.retries = max(0, int(retries))
         self.user_agent = user_agent or random.choice(USER_AGENTS)
         self.extra_headers = dict(headers or {})
+        self.cache = cache if cache is not None else (default_cache() if use_cache else None)
+        if limiter is None and rate_limit:
+            limiter = RateLimiter(interval=float(rate_limit))
+        self.limiter = limiter
         self._local = threading.local()
         self._sessions: List[requests.Session] = []
         self._lock = threading.Lock()
@@ -125,6 +136,11 @@ class Http:
     def request(self, method: str, url: str, timeout: Optional[int] = None, **kwargs) -> Response:
         kwargs.setdefault("timeout", timeout or self.timeout)
         kwargs.setdefault("allow_redirects", True)
+        if self.limiter is not None:
+            try:
+                self.limiter.wait(url)
+            except Exception:
+                pass
         started = time.time()
         try:
             raw = self.session.request(method.upper(), url, **kwargs)
@@ -164,6 +180,51 @@ class Http:
     def get(self, url: str, **kwargs) -> Response:
         return self.request("GET", url, **kwargs)
 
+    def cached_get(self, url: str, namespace: str = "http", **kwargs) -> Response:
+        """GET istegi; ayni istek daha once yapildiysa internet yerine onbellekten doner."""
+        cache = self.cache
+        if cache is None:
+            return self.get(url, **kwargs)
+        params = kwargs.get("params") or {}
+        try:
+            extra = str(sorted(params.items())) if isinstance(params, dict) else str(params)
+        except Exception:
+            extra = str(params)
+        try:
+            hit = cache.get(namespace, url, extra)
+        except Exception:
+            hit = None
+        if isinstance(hit, dict):
+            return Response(
+                url=url,
+                status=int(hit.get("status") or 0),
+                ok=bool(hit.get("ok")),
+                text=hit.get("text") or "",
+                headers=hit.get("headers") or {},
+                final_url=hit.get("final_url") or url,
+                elapsed=0.0,
+                json_data=hit.get("json_data"),
+            )
+        response = self.get(url, **kwargs)
+        if response.ok:
+            try:
+                cache.put(
+                    namespace,
+                    {
+                        "status": response.status,
+                        "ok": response.ok,
+                        "text": response.text[:400000],
+                        "headers": dict(list(response.headers.items())[:40]),
+                        "final_url": response.final_url,
+                        "json_data": response.json_data,
+                    },
+                    url,
+                    extra,
+                )
+            except Exception:
+                pass
+        return response
+
     def head(self, url: str, **kwargs) -> Response:
         return self.request("HEAD", url, **kwargs)
 
@@ -183,6 +244,22 @@ class Http:
                 except Exception as exc:
                     results.append(exc)
         return results
+
+
+def derive_client(http: Http, timeout: Optional[int] = None, retries: int = 0,
+                  workers: Optional[int] = None) -> Http:
+    """Ayni ayarlari kullanan ama farkli zaman asimi / yeniden deneme suren yeni istemci."""
+    return Http(
+        timeout=int(timeout or http.timeout or DEFAULT_TIMEOUT),
+        proxy=http.proxy or None,
+        verify=http.verify,
+        workers=int(workers or http.workers or 1),
+        retries=int(retries),
+        user_agent=http.user_agent,
+        headers=http.extra_headers,
+        cache=http.cache,
+        limiter=http.limiter,
+    )
 
 
 def normalize_base(url: str) -> str:

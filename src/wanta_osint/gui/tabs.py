@@ -282,6 +282,10 @@ def build_settings_tab(notebook, app) -> ToolPanel:
     panel.add_radio("theme", "Koyu tema", "dark", theme)
     panel.add_radio("theme_light", "Aydinlik tema", "light", theme)
     panel.add_check("show_queries", "Sorgu satirlarini tabloda goster", False)
+    panel.add_check("use_cache", "Yerel onbellegi kullan (ayni sorguyu tekrar sorma)",
+                    bool(app.settings.get("use_cache", True)))
+    panel.add_entry("rate_limit", "Sunucu basina bekleme (sn):",
+                    str(app.settings.get("rate_limit", 0.3)))
 
     panel.button.configure(text="Ayarlari Kaydet", command=lambda: app.save_settings(panel))
 

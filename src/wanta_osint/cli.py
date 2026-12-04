@@ -15,6 +15,7 @@ from .core.utils import app_data_dir, now_iso
 MODULES = [
     "target", "usernames", "deep", "email", "phone", "domain", "ip",
     "mailtrace", "media", "files", "search", "archive", "github", "leaks", "dorks",
+    "social",
 ]
 
 _OUTPUT: List[str] = []
@@ -85,7 +86,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     http = Http(timeout=args.timeout, proxy=args.proxy or None, workers=args.workers)
     target = args.target
 
-    if args.module == "target":
+    if args.module == "social":
+        from .modules import social
+
+        result = social.run(http, target)
+    elif args.module == "target":
         result = target_module.run(http, target)
     elif args.module == "mailtrace":
         result = mailtrace.run(http, target)

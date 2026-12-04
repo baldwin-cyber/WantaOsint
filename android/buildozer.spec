@@ -8,14 +8,14 @@ source.include_exts = py,png,jpg,jpeg,kv,atlas,ttf,json,ico,md,txt
 source.include_patterns = src/wanta_osint/**/*.py, android/assets/*.png, README.md, LICENSE
 source.exclude_patterns = .git,.github,tests,build,dist,__pycache__,*.pyc,*.spec,smoke_tmp.py
 
-version = 1.2.0
+version = 1.3.0
 
 requirements = python3,kivy==2.3.0,requests,dnspython
 
 orientation = portrait
 fullscreen = 0
 
-android.permissions = INTERNET,ACCESS_NETWORK_STATE
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,READ_CALL_LOG,READ_PHONE_STATE,READ_CONTACTS
 android.api = 33
 android.minapi = 21
 android.ndk_api = 21

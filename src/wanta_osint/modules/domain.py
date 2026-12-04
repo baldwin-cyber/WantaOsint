@@ -490,7 +490,25 @@ def run(http: Http, domain: str, deep: bool = True, scan_ports: bool = True) -> 
             )
 
     # --- subdomain kesfi --------------------------------------------------
-    if deep:
+    if deep and dnsutil.resolver_hijacks():
+        result.add(
+            Finding(
+                module="domain",
+                title="Sozluk tabanli subdomain kesfi atlandi",
+                value=domain,
+                severity="info",
+                confidence="high",
+                detail="Agdaki DNS cozucu bulunamayan adresleri bir IP'ye yonlendiriyor; "
+                       "bu durumda her sozluk kelimesi 'bulundu' sayilir ve sahte sonuc "
+                       "uretilir. Guvenilir sonuc icin kesif yapilmadi.",
+                kind="info",
+            )
+        )
+        result.error("DNS cozucu NXDOMAIN'i ele geciyor; sozluk tabanli subdomain kesfi atlandi")
+
+    found_hosts: List[str] = []
+
+    if deep and not dnsutil.resolver_hijacks():
         def resolve_word(word: str) -> str:
             host = "{}.{}".format(word, domain)
             if dnsutil.query(host, "A") or dnsutil.query(host, "AAAA") or dnsutil.query(host, "CNAME"):
@@ -509,6 +527,51 @@ def run(http: Http, domain: str, deep: bool = True, scan_ports: bool = True) -> 
                     confidence="medium",
                     detail="Sozluk tabanli DNS kesfi",
                     extra={"subdomains": found_hosts},
+                )
+            )
+
+    if deep:
+        passive: List[str] = []
+        try:
+            from . import subdomains as subdomains_module
+
+            passive = subdomains_module.passive_subdomains(http, domain)
+        except Exception as exc:
+            result.error("Pasif subdomain kaynaklari hatasi: {}".format(exc))
+
+        if passive:
+            result.add(
+                Finding(
+                    module="domain",
+                    title="Pasif kaynaklardan gelen subdomainler ({})".format(len(passive)),
+                    value=", ".join(passive[:40]),
+                    severity="low",
+                    confidence="high",
+                    detail="crt.sh, HackerTarget, AlienVault OTX ve ThreatMiner birlestirildi",
+                    extra={"subdomains": passive},
+                )
+            )
+
+        merged: List[str] = []
+        seen_hosts = set()
+        for host in list(found_hosts) + list(passive):
+            host = (host or "").strip().lower().rstrip(".")
+            if not host or host in seen_hosts:
+                continue
+            if not (host == domain or host.endswith("." + domain)):
+                continue
+            seen_hosts.add(host)
+            merged.append(host)
+        if merged:
+            result.add(
+                Finding(
+                    module="domain",
+                    title="Birlestirilmis subdomain listesi ({})".format(len(merged)),
+                    value=", ".join(sorted(merged)[:60]),
+                    severity="info",
+                    confidence="high",
+                    detail="Sozluk kesfi ve pasif kaynaklar teke indirildi",
+                    extra={"subdomains": sorted(merged)},
                 )
             )
 

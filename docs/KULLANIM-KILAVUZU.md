@@ -14,7 +14,7 @@ Python gerekmez, tek dosyadir.
     pip install -r requirements.txt
     python launcher.py
 
-**Android:** WantaOsint-1.2.0.apk dosyasini telefona indirip "bilinmeyen kaynaklardan
+**Android:** WantaOsint-1.3.0.apk dosyasini telefona indirip "bilinmeyen kaynaklardan
 yukleme" iznini vererek kurun.
 
 ---
@@ -163,11 +163,94 @@ Anahtarlari **Ayarlar** sekmesine yazin. Anahtar yoksa ilgili kontrol
     python launcher.py --module ip --target 8.8.8.8 --quiet
 
 Moduller: target, usernames, deep, email, phone, domain, ip, mailtrace, media,
-files, search, archive, github, leaks, dorks.
+files, search, archive, github, leaks, dorks, social.
+
+Sosyal medya ornegi (Chrome ile TikTok + Instagram):
+
+    python launcher.py --module social --target kullaniciadi --quiet
 
 ---
 
-## 11. Gelistirme
+## 11. Telefon Koprusu (cagri kayitlari)
+
+Telefonunuzun cagri kayitlarini ayni Wi-Fi agindaki laptopa gonderir. Laptop
+numarayi alir, kaydeder ve istege bagli olarak numara uzerinde OSINT
+zenginlestirmesi calistirir (ulke / operator, web izleri).
+
+**Laptop tarafi**
+
+1. **Telefon Koprusu** sekmesini acin.
+2. Port (varsayilan 8765) ve jetonu belirleyip **Baslat** dugmesine basin.
+3. Ekrandaki yerel ag adresini (ornek http://192.168.1.10:8765) ve jetonu not alin.
+
+**Telefon tarafi**
+
+1. Wanta OSINT Android uygulamasini acin, **Telefon Koprusu** bolumune gecin.
+2. Ilk calistirmada cagri kaydi iznini onaylayin.
+3. Laptop adresini ve jetonu girin, **Baglantiyi dene** ile dogrulayin.
+4. **Cagrilari gonder** dugmesine basin. Son gonderilen kayittan sonraki kayitlar
+   gonderilir; ayni kayit iki kez gonderilmez.
+
+**Ne gonderilir, ne gonderilmez**
+
+- Gonderilen: numara, kayitli ad, cagri turu (gelen / giden / cevapsiz), sure, tarih.
+- **Gonderilmeyen: arayanin IP adresi.** GSM ve VoIP aramalarda arayan tarafin IP
+  adresi aliciya ulasmaz; hicbir yazilim bunu elde edemez. Kaydedilen cihaz_ip
+  alani yalnizca sizin telefonunuzun yerel ag adresidir.
+
+**Guvenlik**
+
+- Jeton uretildiyse tum isteklerde X-Wanta-Token basligi zorunludur.
+- Jeton bos birakilirsa sunucu yalnizca 127.0.0.1 uzerinden gelen isteklere yanit verir.
+- Kopru yalnizca yerel agda dinler; internete acilmaz.
+
+---
+
+## 12. Sosyal Medya (TikTok / Instagram)
+
+TikTok ve Instagram otomatik isteklere engel sayfasi doner. **Sosyal Medya** sekmesi bu
+yuzden sistemdeki Google Chrome'u kullanir.
+
+1. Sekmede kullanici adini yazin (adres de yapistirabilirsiniz).
+2. TikTok ve/veya Instagram kutusunu secin, **Tara** dugmesine basin.
+3. Uygulama Chrome'u gizli modda calistirir, sayfayi yukler ve okur. TikTok 30-45 saniye
+   surebilir.
+
+**Sonuc ne anlama gelir**
+
+- **Hesap bulundu:** sayfada profil verisi okundu; takipci, takip, begeni, video sayisi,
+  biyografi, dogrulanmis rozet ve gizlilik durumu yazilir.
+- **Hesap bulunamadi:** sayfa bu hesabin olmadigini soyluyor.
+- **Hesap dogrulanamadi:** veri okunamadi (giris duvari, captcha veya engel). Uygulama
+  tahmin yurutmez; "TikTok'u tarayicida ac" dugmesiyle sayfayi kendiniz gorebilirsiniz.
+
+**Hesap ne zaman acildi**
+
+- **TikTok:** sayfada gomulu createTime alani hesabin gercek acilis tarihidir; ayrica son
+  takma ad degisikligi (nickNameModifyTime) raporlanir.
+- **Instagram:** cikis yapilmis profil sayfasinda acilis tarihi yoktur; uygulama
+  "sayfada yok" der ve tahmin yurutmez.
+- **Arsiv kaniti:** iki platformda da Wayback'teki en eski kopya raporlanir; bu, hesabin
+  en gec o tarihte var oldugunu gosterir.
+
+**Kime ait**
+
+Acik kaynaklardan kesin kimlik cikmaz. Uygulama yalnizca sayfada gercekten gorunen veriyi
+raporlar: gorunen ad, biyografi, biyografi baglantilari ve biyografide gecen e-posta /
+telefon numarasi. Ayni kisinin baska hesaplarini bulmak icin **Hesap Eslestirme** sekmesi
+avatar ve biyografi benzerligini kullanir.
+
+**Notlar**
+
+- Ek kutuphane kurulmaz; yalnizca sistemde Chrome (veya Edge) olmali.
+- Sizin Chrome profiliniz kullanilmaz; ayri bir profil dizini kullanilir.
+- Instagram'da cikis yapilmis sayfada gonderi tarihleri gomulu degildir; son gonderi tarihi
+  raporlanmaz. TikTok'ta sayfaya gomulu tek videonun tarihi gosterilir; en yeni gonderi
+  olmayabilir.
+
+---
+
+## 13. Gelistirme
 
     # testler
     python tests/smoke_check.py    # canli ag dogrulamasi + sahte bulgu denetimi
@@ -175,6 +258,8 @@ files, search, archive, github, leaks, dorks.
     python tests/gui_menu.py       # sade arayuz + kisayollar + sorgu filtresi
     python tests/case_flow.py      # vaka akisi
     python tests/deep_check.py     # derin profil + baslik izi
+    python tests/features_check.py # 30 yeni ozellik (cevrimdisi); --live ile canli kaynaklar
+    python tests/gui_features.py   # 20 sekme + grafik + zaman cizelgesi + kopru
 
     # EXE derle
     cd build && powershell -ExecutionPolicy Bypass -File build_exe.ps1
@@ -184,9 +269,9 @@ files, search, archive, github, leaks, dorks.
     cd android && buildozer android debug
 
     # GitHub'a yayinla
-    python tools/publish_release.py --repo WantaOsint --tag v1.2.0
+    python tools/publish_release.py --repo WantaOsint --tag v1.3.0
     python tools/push.py "degisiklik mesaji"
-    python tools/dispatch_apk.py --tag v1.2.0
+    python tools/dispatch_apk.py --tag v1.3.0
 
 Cekirdek API (src/wanta_osint/core/) ve moduller (src/wanta_osint/modules/)
 arayuzden bagimsizdir.

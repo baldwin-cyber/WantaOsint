@@ -1,6 +1,6 @@
 """Surum bilgisi."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 APP_NAME = "Wanta OSINT"
 APP_SLUG = "WantaOsint"
 APP_TITLE = "Wanta OSINT - Acik Kaynakli Istihbarat Araci"

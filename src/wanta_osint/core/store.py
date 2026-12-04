@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -58,18 +59,31 @@ class Store:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    @contextlib.contextmanager
+    def _session(self):
+        """Baglantiyi acar, islemi tamamlar ve dosya kilidini birakir."""
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def _init_schema(self) -> None:
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
         except Exception:
             pass
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.executescript(SCHEMA)
 
     # ------------------------------------------------------------------
     def create_case(self, name: str, notes: str = "") -> int:
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with self._connect() as conn:
+        with self._session() as conn:
             cursor = conn.execute(
                 "INSERT INTO cases (name, notes, created_at, updated_at) VALUES (?,?,?,?)",
                 (name, notes, stamp, stamp),
@@ -77,7 +91,7 @@ class Store:
             return int(cursor.lastrowid)
 
     def list_cases(self) -> List[dict]:
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 "SELECT c.*, (SELECT COUNT(*) FROM findings f WHERE f.case_id = c.id) AS finding_count"
                 " FROM cases c ORDER BY c.id DESC"
@@ -85,19 +99,19 @@ class Store:
             return [dict(row) for row in rows]
 
     def get_case(self, case_id: int) -> Optional[dict]:
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
             return dict(row) if row else None
 
     def delete_case(self, case_id: int) -> None:
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute("DELETE FROM findings WHERE case_id = ?", (case_id,))
             conn.execute("DELETE FROM scans WHERE case_id = ?", (case_id,))
             conn.execute("DELETE FROM cases WHERE id = ?", (case_id,))
 
     def save_result(self, case_id: int, result) -> int:
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with self._connect() as conn:
+        with self._session() as conn:
             cursor = conn.execute(
                 "INSERT INTO scans (case_id, module, target, payload, created_at) VALUES (?,?,?,?,?)",
                 (case_id, result.module, result.target, json.dumps(result.to_dict(), ensure_ascii=False), stamp),
@@ -126,7 +140,7 @@ class Store:
 
     def load_case(self, case_id: int) -> dict:
         case = self.get_case(case_id) or {}
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 "SELECT * FROM findings WHERE case_id = ? ORDER BY id", (case_id,)
             ).fetchall()

@@ -44,6 +44,9 @@ TAB_SPECS = [
     ("correlate", "Hesap Eslestirme", panels.build_correlate_tab),
     ("activity", "Aktiflik Analizi", panels.build_activity_tab),
     ("social", "Sosyal Medya (Tarayici)", panels.build_social_tab),
+    ("dohdns", "DoH DNS", panels.build_dohdns_tab),
+    ("dorkbrowser", "Dork (Tarayici)", panels.build_dorkbrowser_tab),
+    ("shot", "Ekran Goruntusu", panels.build_shot_tab),
     ("usernames", "Kullanici Adi", tabs.build_username_tab),
     ("email", "E-posta", tabs.build_email_tab),
     ("phone", "Telefon", tabs.build_phone_tab),
@@ -59,6 +62,10 @@ TAB_SPECS = [
     ("compare", "Vaka Karsilastirma", panels.build_compare_tab),
     ("watch", "Izleme Listesi", panels.build_watch_tab),
     ("bridge", "Telefon Koprusu", panels.build_bridge_tab),
+    ("tools", "Yerel Araclar", panels.build_tools_tab),
+    ("history", "Tarama Gecmisi", panels.build_history_tab),
+    ("stats", "Istatistikler", panels.build_stats_tab),
+    ("notes", "Bulgu Notlari", panels.build_notes_tab),
     ("settings", "Ayarlar", tabs.build_settings_tab),
 ]
 
@@ -68,6 +75,9 @@ SCAN_MODULES = [
     ("correlate", "Hesap Eslestirme"),
     ("activity", "Aktiflik Analizi"),
     ("social", "Sosyal Medya (Tarayici)"),
+    ("dohdns", "DoH DNS"),
+    ("dorkbrowser", "Dork (Tarayici)"),
+    ("shot", "Ekran Goruntusu"),
     ("usernames", "Kullanici Adi"),
     ("email", "E-posta"),
     ("phone", "Telefon"),
@@ -79,7 +89,8 @@ SCAN_MODULES = [
     ("media", "Gorsel / Dosya"),
 ]
 
-PASSIVE_TABS = ("report", "settings", "timeline", "graph", "compare", "watch", "bridge")
+PASSIVE_TABS = ("report", "settings", "timeline", "graph", "compare", "watch", "bridge",
+                "tools", "history", "stats", "notes")
 
 
 def settings_path() -> str:
@@ -103,6 +114,8 @@ def load_settings() -> dict:
         "rate_limit": 0.3,
         "bridge_port": 8765,
         "bridge_token": "",
+        "watch_auto": False,
+        "watch_interval": 30,
         "recent": [],
     }
     try:
@@ -131,6 +144,7 @@ class App:
         self.theme_var = tk.StringVar(value=self.settings.get("theme", "dark"))
         self.filter_var = tk.StringVar()
         self._fullscreen = False
+        self._watch_timer_id = None
 
         root.title("{} v{}".format(APP_NAME, __version__))
         root.geometry("1360x860")
@@ -141,6 +155,9 @@ class App:
         self._build()
         self.bind_shortcuts()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if self.settings.get("watch_auto"):
+            self.root.after(1500, lambda: self.watch_timer_toggle(
+                True, self.settings.get("watch_interval", 30)))
 
     # ------------------------------------------------------------------
     # arayuz kurulumu
@@ -194,6 +211,9 @@ class App:
             ("PDF (yazdir)", lambda: self.export_report("pdf")),
             ("STIX", self.export_stix),
             ("JSON-LD", self.export_jsonld),
+            ("XLSX", lambda: self.export_report("xlsx")),
+            ("Yedekle", self.backup_cases),
+            ("Geri yukle", self.restore_cases),
         ):
             ttk.Button(report.options, text=label, command=command).pack(side="left", padx=(0, 6))
 
@@ -364,6 +384,53 @@ class App:
             self.root.after(0, lambda: self.status_var.set(message))
         except Exception:
             pass
+
+    def _after(self, callback) -> None:
+        """Ana is parcaciginda guvenli zamanlama; pencere kapaliysa kayda gecer."""
+        try:
+            self.root.after(0, callback)
+        except Exception as exc:
+            self.log("Arayuz zamanlama hatasi: {}".format(exc))
+
+    def _guarded(self, label: str, function, *args) -> None:
+        """Ana is parcacigindaki isi korur; hata olursa durum cubuguna yansitir."""
+        try:
+            function(*args)
+        except Exception as exc:
+            message = "{} hatasi: {}: {}".format(label, type(exc).__name__, exc)
+            self.log(message)
+            self._busy = False
+            try:
+                self.progress.stop()
+            except Exception:
+                pass
+            try:
+                self.status_var.set(message)
+            except Exception:
+                pass
+
+    def _thread_failure(self, label: str, exc: Exception, reset=None) -> None:
+        """Arka plan is parcacigindaki beklenmeyen hatayi durum cubuguna yansitir."""
+        message = "{} hatasi: {}: {}".format(label, type(exc).__name__, exc)
+        self.log(message)
+        self._busy = False
+
+        def apply() -> None:
+            try:
+                self.progress.stop()
+            except Exception:
+                pass
+            if reset is not None:
+                try:
+                    reset()
+                except Exception as inner:
+                    self.log("Sifirlama hatasi: {}".format(inner))
+            try:
+                self.status_var.set(message)
+            except Exception:
+                pass
+
+        self._after(apply)
 
     def copy_to_clipboard(self, text: str) -> None:
         try:
@@ -581,6 +648,33 @@ class App:
                 max_dorks = 8
             return dorkscan.run(http, target, engines=options.get("engines")
                                 or ["DuckDuckGo", "Bing"], max_dorks=max_dorks, progress=progress)
+        if module == "dohdns":
+            from ..modules import dohdns
+
+            return dohdns.run(http, target, progress=progress)
+        if module == "dorkbrowser":
+            from ..modules import dorkbrowser
+
+            try:
+                max_dorks = int(options.get("max_dorks", 3) or 3)
+            except Exception:
+                max_dorks = 3
+            return dorkbrowser.run(http, target, max_dorks=max_dorks, progress=progress)
+        if module == "shot":
+            from ..modules import shot as shot_module
+
+            def _number(value, fallback):
+                try:
+                    return int(float(value or fallback))
+                except Exception:
+                    return fallback
+
+            return shot_module.run(
+                http, target,
+                path=str(options.get("path") or ""),
+                width=_number(options.get("width"), 1280),
+                height=_number(options.get("height"), 900),
+                progress=progress)
         if module == "timeline":
             from ..modules import timeline as timeline_module
 
@@ -629,9 +723,15 @@ class App:
         elif panel.module == "correlate":
             options["variants"] = vars_.get("variants").get() if vars_.get("variants") else 4
         elif panel.module == "social":
-            options["platforms"] = [name for key, name in
-                                    (("tiktok", "TikTok"), ("instagram", "Instagram"))
+            options["platforms"] = [key for key in ("tiktok", "instagram", "youtube", "x")
                                     if flag(key, True)]
+        elif panel.module == "dorkbrowser":
+            var = vars_.get("max_dorks")
+            options["max_dorks"] = var.get() if var is not None else 3
+        elif panel.module == "shot":
+            for key in ("path", "width", "height"):
+                var = vars_.get(key)
+                options[key] = var.get() if var is not None else ""
         return self.scan_module(panel.module, target, options)
 
     def run_tool(self, panel) -> None:
@@ -652,12 +752,16 @@ class App:
 
         def worker():
             try:
-                result = self.dispatch(panel)
+                try:
+                    result = self.dispatch(panel)
+                except Exception as exc:
+                    result = Result(module=panel.module, target=target_value)
+                    result.error("{}: {}".format(type(exc).__name__, exc))
+                    result.finish()
+                self._after(lambda: self._guarded("Tarama", self.finish_tool, panel, result))
             except Exception as exc:
-                result = Result(module=panel.module, target=target_value)
-                result.error(str(exc))
-                result.finish()
-            self.root.after(0, lambda: self.finish_tool(panel, result))
+                self._thread_failure(panel.module, exc,
+                                     reset=lambda: panel.button.configure(state="normal"))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -773,19 +877,22 @@ class App:
         done = {"count": 0}
 
         def worker():
-            collected = []
-            for target in targets:
-                try:
-                    result = self.scan_module(module, target)
-                except Exception as exc:
-                    result = Result(module=module, target=target)
-                    result.error(str(exc))
-                    result.finish()
-                collected.append(result)
-                done["count"] += 1
-                self.root.after(0, lambda d=done["count"]: self.status_var.set(
-                    "Toplu tarama: {}/{} tamamlandi".format(d, total)))
-            self.root.after(0, lambda: self.finish_batch(collected))
+            try:
+                collected = []
+                for target in targets:
+                    try:
+                        result = self.scan_module(module, target)
+                    except Exception as exc:
+                        result = Result(module=module, target=target)
+                        result.error("{}: {}".format(type(exc).__name__, exc))
+                        result.finish()
+                    collected.append(result)
+                    done["count"] += 1
+                    self._after(lambda d=done["count"]: self.status_var.set(
+                        "Toplu tarama: {}/{} tamamlandi".format(d, total)))
+                self._after(lambda: self._guarded("Toplu tarama", self.finish_batch, collected))
+            except Exception as exc:
+                self._thread_failure("Toplu tarama", exc)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -952,6 +1059,15 @@ class App:
             info(self.root, "Rapor tarayicida acildi.\n\nYazdirma penceresinde hedef olarak "
                             "'PDF olarak kaydet' secin.\n\nDosya: {}".format(path))
             return
+        if fmt == "xlsx":
+            from ..core.export import write_xlsx
+
+            write_xlsx(path, self.results)
+            self.status_var.set("XLSX raporu olusturuldu: {}".format(path))
+            self.log("XLSX raporu hazirlandi: {}".format(path))
+            info(self.root, "XLSX raporu kaydedildi:\n{}".format(path))
+            self.open_path(base_dir)
+            return
         if fmt == "csv":
             content = build_csv(self.results)
         elif fmt == "md":
@@ -996,12 +1112,15 @@ class App:
 
         def worker():
             try:
-                result = self.scan_module("timeline", target)
+                try:
+                    result = self.scan_module("timeline", target)
+                except Exception as exc:
+                    result = Result(module="timeline", target=target)
+                    result.error("{}: {}".format(type(exc).__name__, exc))
+                    result.finish()
+                self._after(lambda: self._guarded("Zaman cizelgesi", self.finish_timeline, result))
             except Exception as exc:
-                result = Result(module="timeline", target=target)
-                result.error(str(exc))
-                result.finish()
-            self.root.after(0, lambda: self.finish_timeline(result))
+                self._thread_failure("Zaman cizelgesi", exc)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1156,12 +1275,15 @@ class App:
 
         def worker():
             try:
-                reports = self.watchlist.check_all(
-                    lambda module, target: self.scan_module(module, target),
-                    progress=self.progress_message)
+                try:
+                    reports = self.watchlist.check_all(
+                        lambda module, target: self.scan_module(module, target),
+                        progress=self.progress_message)
+                except Exception as exc:
+                    reports = [{"hata": "{}: {}".format(type(exc).__name__, exc)}]
+                self._after(lambda: self._guarded("Izleme kontrolu", self.finish_watch_check, reports))
             except Exception as exc:
-                reports = [{"hata": str(exc)}]
-            self.root.after(0, lambda: self.finish_watch_check(reports))
+                self._thread_failure("Izleme kontrolu", exc)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1392,8 +1514,13 @@ class App:
         self.status_var.set("Guncelleme kontrol ediliyor...")
 
         def worker():
-            data = update_check()
-            self.root.after(0, lambda: self.show_update_result(data))
+            try:
+                data = update_check()
+                self._after(lambda: self._guarded("Guncelleme kontrolu",
+                                                  self.show_update_result, data))
+            except Exception as exc:
+                # Onceki surumde hata sessizce yutuluyor, durum cubugu takiliyordu.
+                self._thread_failure("Guncelleme kontrolu", exc)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1419,6 +1546,12 @@ class App:
             webbrowser.open(release.get("url") or REPO_URL)
 
     def on_close(self) -> None:
+        if self._watch_timer_id is not None:
+            try:
+                self.root.after_cancel(self._watch_timer_id)
+            except Exception:
+                pass
+            self._watch_timer_id = None
         try:
             if self.bridge is not None:
                 self.bridge.stop()
@@ -1426,6 +1559,248 @@ class App:
             pass
         self.save_settings_file()
         self.root.destroy()
+
+
+    # ------------------------------------------------------------------
+    # tarama gecmisi / istatistik / notlar / yedekleme (v1.4.0)
+    # ------------------------------------------------------------------
+    def refresh_history(self) -> None:
+        panel = self.panels.get("history")
+        if panel is None or not hasattr(panel, "history_tree"):
+            return
+        tree = panel.history_tree
+        tree.delete(*tree.get_children())
+        try:
+            rows = self.store.history(limit=300)
+        except Exception as exc:
+            self.log("Tarama gecmisi okunamadi: {}".format(exc))
+            return
+        for row in rows:
+            try:
+                sure = "{:.1f} sn".format(float(row.get("sure") or 0))
+            except Exception:
+                sure = "-"
+            tree.insert("", "end", values=(
+                row.get("id"), row.get("created_at"), row.get("case_name") or "-",
+                row.get("module"), row.get("target"), row.get("bulgu_sayisi"), sure))
+        self.notify("Tarama gecmisi: {} kayit".format(len(rows)))
+
+    def _history_selected(self):
+        panel = self.panels.get("history")
+        if panel is None or not hasattr(panel, "history_tree"):
+            return None
+        selection = panel.history_tree.selection()
+        if not selection:
+            return None
+        values = panel.history_tree.item(selection[0], "values")
+        if not values:
+            return None
+        try:
+            return int(values[0])
+        except Exception:
+            return None
+
+    def show_scan_detail(self) -> None:
+        from .panels import _set_text
+
+        panel = self.panels.get("history")
+        if panel is None or not hasattr(panel, "history_text"):
+            return
+        scan_id = self._history_selected()
+        if scan_id is None:
+            warn(self.root, "Once bir tarama secin.")
+            return
+        try:
+            findings = self.store.scan_findings(scan_id)
+        except Exception as exc:
+            error(self.root, "Tarama okunamadi: {}".format(exc))
+            return
+        lines = []
+        for item in findings:
+            if item.get("kind") == "query":
+                continue
+            lines.append("[{}] {} -> {}".format(
+                item.get("severity", "info"), item.get("title", ""),
+                str(item.get("value", ""))[:160]))
+            if item.get("url"):
+                lines.append("    {}".format(item.get("url")))
+            if item.get("detail"):
+                lines.append("    {}".format(str(item.get("detail"))[:200]))
+        _set_text(panel.history_text, "\n".join(lines) or "Bu taramada dogrulanmis bulgu yok.")
+
+    def refresh_stats(self) -> None:
+        from .panels import _set_text
+
+        panel = self.panels.get("stats")
+        if panel is None or not hasattr(panel, "stats_text"):
+            return
+        try:
+            data = self.store.stats()
+        except Exception as exc:
+            self.log("Istatistik okunamadi: {}".format(exc))
+            return
+        lines = [
+            "Vaka sayisi     : {}".format(data.get("vaka", 0)),
+            "Kayitli tarama  : {}".format(data.get("tarama", 0)),
+            "Kayitli bulgu   : {}".format(data.get("bulgu", 0)),
+            "Notlu bulgu     : {}".format(data.get("not", 0)),
+            "Son tarama      : {}".format(data.get("son_tarama") or "-"),
+            "",
+            "Onem dagilimi:",
+        ]
+        for key, value in (data.get("onem_dagilimi") or {}).items():
+            lines.append("    {:<12} {}".format(str(key), value))
+        lines.append("")
+        lines.append("Modul dagilimi (ilk 15):")
+        for key, value in (data.get("modul_dagilimi") or {}).items():
+            lines.append("    {:<18} {}".format(str(key), value))
+        lines.append("")
+        lines.append("En cok bulgu ureten hedefler:")
+        for target, count in (data.get("hedefler") or []):
+            lines.append("    {:<32} {}".format(str(target)[:32], count))
+        _set_text(panel.stats_text, "\n".join(lines))
+        self.notify("Istatistikler yenilendi")
+
+    def refresh_notes(self) -> None:
+        panel = self.panels.get("notes")
+        if panel is None or not hasattr(panel, "notes_tree"):
+            return
+        tree = panel.notes_tree
+        tree.delete(*tree.get_children())
+        rows = []
+        try:
+            if self.case_id:
+                rows = self.store.load_case(self.case_id).get("findings") or []
+            else:
+                rows = self.store.notes(limit=300)
+        except Exception as exc:
+            self.log("Notlar okunamadi: {}".format(exc))
+            return
+        for row in rows:
+            tree.insert("", "end", values=(
+                row.get("id"), row.get("case_name") or row.get("case_id") or "-",
+                row.get("module"), row.get("title"), str(row.get("value") or "")[:60],
+                row.get("notlar") or ""))
+        self.notify("Notlar: {} bulgu".format(len(rows)))
+
+    def _note_selected(self):
+        panel = self.panels.get("notes")
+        if panel is None or not hasattr(panel, "notes_tree"):
+            return None
+        selection = panel.notes_tree.selection()
+        if not selection:
+            return None
+        values = panel.notes_tree.item(selection[0], "values")
+        if not values:
+            return None
+        try:
+            return int(values[0])
+        except Exception:
+            return None
+
+    def save_note_selected(self, text: str) -> None:
+        finding_id = self._note_selected()
+        if finding_id is None:
+            warn(self.root, "Once bir bulgu secin.")
+            return
+        try:
+            self.store.set_note(finding_id, (text or "").strip())
+        except Exception as exc:
+            error(self.root, "Not kaydedilemedi: {}".format(exc))
+            return
+        self.refresh_notes()
+        self.notify("Not kaydedildi (#{})".format(finding_id))
+
+    def backup_cases(self) -> None:
+        from tkinter import filedialog
+
+        path = filedialog.asksaveasfilename(
+            title="Vaka veritabani yedegi",
+            initialfile="wanta-osint-vaka-yedek-{}.sqlite3".format(stamp()),
+            defaultextension=".sqlite3",
+            filetypes=[("SQLite veritabani", "*.sqlite3"), ("Tum dosyalar", "*.*")])
+        if not path:
+            return
+        try:
+            saved = self.store.backup(path)
+        except Exception as exc:
+            error(self.root, "Yedeklenemedi: {}".format(exc))
+            return
+        self.log("Vaka veritabani yedeklendi: {}".format(saved))
+        info(self.root, "Yedek kaydedildi:\n{}".format(saved))
+
+    def restore_cases(self) -> None:
+        from tkinter import filedialog, messagebox
+
+        path = filedialog.askopenfilename(
+            title="Yedek dosyasi secin",
+            filetypes=[("SQLite veritabani", "*.sqlite3"), ("Tum dosyalar", "*.*")])
+        if not path:
+            return
+        if not messagebox.askyesno(
+                "Geri yukle",
+                "Secilen yedek, mevcut vaka veritabaninin yerine gecirilecek.\n\n"
+                "Mevcut durum otomatik olarak '.geri-yukleme-oncesi' dosyasina saklanir.\n\n"
+                "Devam edilsin mi?"):
+            return
+        try:
+            self.store.restore(path)
+        except Exception as exc:
+            error(self.root, "Geri yuklenemedi: {}".format(exc))
+            return
+        self.case_id = None
+        try:
+            self.sidebar.set_case("Vaka: yok")
+        except Exception:
+            pass
+        self.refresh_history()
+        self.refresh_stats()
+        self.refresh_notes()
+        self.log("Vaka veritabani geri yuklendi: {}".format(path))
+        info(self.root, "Vaka veritabani geri yuklendi.")
+
+    # ------------------------------------------------------------------
+    # izleme zamanlayicisi
+    # ------------------------------------------------------------------
+    def watch_timer_toggle(self, enabled: bool, minutes) -> None:
+        try:
+            interval = max(1, int(float(minutes or 30)))
+        except Exception:
+            interval = 30
+        self.settings["watch_auto"] = bool(enabled)
+        self.settings["watch_interval"] = interval
+        if self._watch_timer_id is not None:
+            try:
+                self.root.after_cancel(self._watch_timer_id)
+            except Exception:
+                pass
+            self._watch_timer_id = None
+        panel = self.panels.get("watch")
+        if enabled:
+            self._watch_timer_id = self.root.after(interval * 60000, self._watch_timer_tick)
+            message = "Zamanlayici acik: her {} dakikada bir kontrol".format(interval)
+        else:
+            message = "Zamanlayici kapali."
+        if panel is not None and hasattr(panel, "watch_status"):
+            panel.watch_status.set(message)
+        self.save_settings_file()
+        self.notify(message)
+        self.log(message)
+
+    def _watch_timer_tick(self) -> None:
+        self._watch_timer_id = None
+        if not self.settings.get("watch_auto"):
+            return
+        if not self._busy:
+            try:
+                self.watch_check()
+            except Exception as exc:
+                self.log("Zamanlayici kontrolu basarisiz: {}".format(exc))
+        try:
+            interval = max(1, int(self.settings.get("watch_interval", 30) or 30))
+        except Exception:
+            interval = 30
+        self._watch_timer_id = self.root.after(interval * 60000, self._watch_timer_tick)
 
 
 def launch() -> None:

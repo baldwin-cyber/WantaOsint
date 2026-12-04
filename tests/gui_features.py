@@ -1,4 +1,4 @@
-"""Yeni arayuz sekmelerinin dogrulama testi (v1.3.0).
+"""Yeni arayuz sekmelerinin dogrulama testi (v1.4.0).
 
 Ag gerektirmez; modal pencere acmaz. Calistirma:  python tests/gui_features.py
 """
@@ -33,11 +33,13 @@ main_window.warn = _no_modal
 main_window.info = _no_modal
 
 EXPECTED = [
-    "target", "intel", "correlate", "activity", "social", "usernames", "email", "phone",
-    "domain", "ip", "mailtrace", "search", "dorkscan", "media", "timeline",
-    "graph", "report", "compare", "watch", "bridge", "settings",
+    "target", "intel", "correlate", "activity", "social", "dohdns", "dorkbrowser", "shot",
+    "usernames", "email", "phone", "domain", "ip", "mailtrace", "search", "dorkscan", "media",
+    "timeline", "graph", "report", "compare", "watch", "bridge", "tools", "history", "stats",
+    "notes", "settings",
 ]
-PASSIVE = ("timeline", "graph", "report", "compare", "watch", "bridge", "settings")
+PASSIVE = ("timeline", "graph", "report", "compare", "watch", "bridge", "tools", "history",
+           "stats", "notes", "settings")
 SCAN = [key for key in EXPECTED if key not in PASSIVE]
 
 
@@ -161,6 +163,29 @@ def main() -> int:
             app.bridge_delete_selected()
         app.bridge_stop()
         root.update()
+
+    # --- yeni paneller (v1.4.0) ---
+    tools_panel = app.panels.get("tools")
+    if tools_panel is None or tools_panel.tree is not None:
+        problems.append("yerel araclar paneli hatali")
+    app.refresh_history()
+    app.refresh_stats()
+    app.refresh_notes()
+    root.update()
+    stats_text = app.panels["stats"].stats_text.get("1.0", "end")
+    if "Vaka sayisi" not in stats_text:
+        problems.append("istatistik paneli dolmadi")
+    app.show_scan_detail()
+    app.save_note_selected("test notu")
+    root.update()
+    app.watch_timer_toggle(True, 1)
+    root.update()
+    if "acik" not in app.panels["watch"].watch_status.get():
+        problems.append("izleme zamanlayicisi acilmadi")
+    app.watch_timer_toggle(False, 1)
+    root.update()
+    if "kapali" not in app.panels["watch"].watch_status.get():
+        problems.append("izleme zamanlayicisi kapanmadi")
 
     # --- sekme gecisleri ---
     for key in EXPECTED:

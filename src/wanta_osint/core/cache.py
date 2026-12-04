@@ -59,6 +59,7 @@ class Cache:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def get(self, namespace: str, *parts: Any) -> Optional[Any]:
+        """Kaydi dondurur. Suresi dolmus, bozuk ya da okunamayan girdi None olur."""
         key = self.make_key(namespace, *parts)
         try:
             with self._session() as connection:
@@ -68,12 +69,30 @@ class Cache:
             return None
         if not row:
             return None
-        if self.ttl and (time.time() - float(row[1])) > self.ttl:
+        try:
+            stamp = float(row[1])
+        except (TypeError, ValueError):
+            # Bozuk zaman damgasi: girdi kullanilmaz ve temizlenir.
+            self.delete(namespace, *parts)
+            return None
+        if self.ttl and (time.time() - stamp) > self.ttl:
             return None
         try:
             return json.loads(row[0])
         except Exception:
+            # Bozuk JSON: sessizce bos donmek yerine girdiyi sil.
+            self.delete(namespace, *parts)
             return None
+
+    def delete(self, namespace: str, *parts: Any) -> bool:
+        """Tek bir kaydi siler; silinebildiyse True."""
+        key = self.make_key(namespace, *parts)
+        try:
+            with self._lock, self._session() as connection:
+                cursor = connection.execute("DELETE FROM kayit WHERE anahtar = ?", (key,))
+                return bool(cursor.rowcount)
+        except Exception:
+            return False
 
     def put(self, namespace: str, value: Any, *parts: Any) -> None:
         key = self.make_key(namespace, *parts)

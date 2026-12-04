@@ -1,4 +1,4 @@
-"""Yeni ozellik sekmeleri (v1.3.0).
+"""Yeni ozellik sekmeleri (v1.4.0).
 
 Tarama yapan sekmeler ToolPanel kullanir (mevcut arayuzle ayni davranis).
 Diger sekmeler PassivePanel uzerine kuruludur; sonuc tablosu yerine kendi
@@ -28,6 +28,8 @@ WATCH_MODULES = [
     ("ip", "IP Adresi"),
     ("intel", "Derin Kaynaklar"),
     ("correlate", "Hesap Eslestirme"),
+    ("social", "Sosyal Medya"),
+    ("dohdns", "DoH DNS"),
 ]
 
 
@@ -143,20 +145,23 @@ def _open_social(panel, platform: str) -> None:
 def build_social_tab(notebook, app) -> ToolPanel:
     panel = ToolPanel(
         notebook, "social",
-        "Sosyal medya (tarayici): TikTok ve Instagram hesaplarini sistemdeki Google Chrome "
-        "ile acar, sayfayi gercekten okur ve hesap var mi, takipci / gonderi sayilari ve "
-        "biyografi nedir bildirir. Bu iki platform otomatik HTTP isteklerini engelledigi "
-        "icin tarayici kullanilir. Veri okunamazsa 'dogrulanamadi' denir; sahte sonuc uretilmez.")
+        "Sosyal medya (tarayici): TikTok, Instagram, YouTube ve X (Twitter) hesaplarini "
+        "sistemdeki Google Chrome ile acar, sayfayi gercekten okur ve hesap var mi, takipci / "
+        "abone / gonderi sayilari, biyografi ve katilma tarihi nedir bildirir. Bu platformlar "
+        "otomatik HTTP isteklerini engelledigi icin tarayici kullanilir. Veri okunamazsa "
+        "'dogrulanamadi' denir; sahte sonuc uretilmez.")
     panel.add_entry("target", "Kullanici adi:", "")
     panel.add_check("tiktok", "TikTok", True)
     panel.add_check("instagram", "Instagram", True)
+    panel.add_check("youtube", "YouTube", True)
+    panel.add_check("x", "X (Twitter)", True)
 
     row = ttk.Frame(panel.options)
     row.pack(fill="x", pady=(6, 0))
-    ttk.Button(row, text="TikTok'u tarayicida ac", style="Ghost.TButton",
-               command=lambda: _open_social(panel, "tiktok")).pack(side="left", padx=(0, 6))
-    ttk.Button(row, text="Instagram'i tarayicida ac", style="Ghost.TButton",
-               command=lambda: _open_social(panel, "instagram")).pack(side="left")
+    for key, label in (("tiktok", "TikTok"), ("instagram", "Instagram"),
+                       ("youtube", "YouTube"), ("x", "X")):
+        ttk.Button(row, text="{}'u tarayicida ac".format(label), style="Ghost.TButton",
+                   command=lambda k=key: _open_social(panel, k)).pack(side="left", padx=(0, 6))
     return panel
 
 
@@ -291,6 +296,24 @@ def build_watch_tab(notebook, app) -> PassivePanel:
     ttk.Button(bar, text="Secili Hedefi Tara",
                command=lambda: app.watch_scan_selected()).pack(side="left")
 
+    timer = ttk.Frame(box)
+    timer.pack(fill="x", pady=(0, 6))
+    auto = tk.BooleanVar(value=bool(app.settings.get("watch_auto", False)))
+    interval = tk.StringVar(value=str(app.settings.get("watch_interval", 30)))
+    ttk.Checkbutton(timer, text="Otomatik kontrol", variable=auto,
+                    command=lambda: app.watch_timer_toggle(auto.get(), interval.get())
+                    ).pack(side="left")
+    ttk.Label(timer, text="Aralik (dakika):").pack(side="left", padx=(10, 4))
+    ttk.Entry(timer, textvariable=interval, width=6).pack(side="left", padx=(0, 6))
+    ttk.Button(timer, text="Uygula",
+               command=lambda: app.watch_timer_toggle(auto.get(), interval.get())
+               ).pack(side="left")
+    panel.watch_status = tk.StringVar(value="Zamanlayici kapali.")
+    ttk.Label(timer, textvariable=panel.watch_status, style="Muted.TLabel").pack(
+        side="left", padx=10)
+    panel.watch_auto = auto
+    panel.watch_interval = interval
+
     panel.watch_text = _readonly_text(box, height=10)
     _set_text(panel.watch_text, "Izleme listesi bos. Yukaridan hedef ekleyin.")
     return panel
@@ -360,6 +383,217 @@ def build_bridge_tab(notebook, app) -> PassivePanel:
               "Kurulum: telefondaki Wanta OSINT uygulamasinda 'Telefon Koprusu' ekranini acin, "
               "asagidaki adresi ve jetonu girin.")
     return panel
+
+
+# ------------------------------------------------------------------ yeni tarama sekmeleri (v1.4.0)
+def build_dohdns_tab(notebook, app) -> ToolPanel:
+    panel = ToolPanel(
+        notebook, "dohdns",
+        "DoH DNS: alan adinin DNS kayitlarini (A, AAAA, MX, TXT, NS, CNAME, SOA, CAA) HTTPS "
+        "uzerinden dogrudan Cloudflare ve Google cozuculerine sorar. Yerel cozucu bulunamayan "
+        "adlari baska bir IP'ye yonlendirebildigi icin 'bu ad var mi' sorusu burada guvenilir "
+        "cevaplanir. IP girilirse ters DNS (PTR) sorgulanir.")
+    panel.add_entry("target", "Alan adi veya IP:", "")
+    return panel
+
+
+def build_dorkbrowser_tab(notebook, app) -> ToolPanel:
+    panel = ToolPanel(
+        notebook, "dorkbrowser",
+        "Dork tarayici (gercek tarayici): Bing'i sistemdeki Google Chrome ile gizli modda acar ve "
+        "uretilen sorgulari gercekten calistirir. Yalnizca adresinde, basliginda veya ozetinde "
+        "hedefin gectigi sonuclar bulgu olarak yazilir; alakasiz sonuclar tabloya girmez.")
+    panel.add_entry("target", "Alan adi / hedef:", "")
+    panel.add_entry("max_dorks", "Calistirilacak sorgu sayisi:", "3")
+    return panel
+
+
+def build_shot_tab(notebook, app) -> ToolPanel:
+    panel = ToolPanel(
+        notebook, "shot",
+        "Ekran goruntusu: adresi gizli Chrome ile acar ve PNG olarak kaydeder. Dosya yolu bos "
+        "birakilirsa uygulama veri klasorundeki 'ekran_goruntuleri' dizinine yazilir.")
+    panel.add_entry("target", "Adres:", "")
+    panel.add_entry("path", "Dosya yolu (bos = otomatik):", "")
+    panel.add_entry("width", "Genislik (piksel):", "1280")
+    panel.add_entry("height", "Yukseklik (piksel):", "900")
+    return panel
+
+
+# ------------------------------------------------------------------ yerel araclar
+def build_tools_tab(notebook, app) -> PassivePanel:
+    from ..core import codec, netcalc, timeutil
+
+    panel = PassivePanel(notebook, "tools")
+    box = _section(panel, "Yerel Araclar",
+                   "Ag sorgusu yapmadan calisan uc arac: IP / CIDR hesaplayici, kod cozucu ve "
+                   "zaman damgasi donusturucu.")
+
+    ip_box = ttk.LabelFrame(box, text="IP / CIDR hesaplayici")
+    ip_box.pack(fill="x", pady=(0, 8))
+    ip_form = ttk.Frame(ip_box)
+    ip_form.pack(fill="x", padx=8, pady=6)
+    ttk.Label(ip_form, text="IP veya CIDR:", width=14, anchor="w").pack(side="left")
+    ip_value = tk.StringVar()
+    ttk.Entry(ip_form, textvariable=ip_value, width=26).pack(side="left", padx=(0, 8))
+    ttk.Label(ip_form, text="Icinde mi:", width=9, anchor="w").pack(side="left")
+    ip_probe = tk.StringVar()
+    ttk.Entry(ip_form, textvariable=ip_probe, width=20).pack(side="left", padx=(0, 8))
+    ip_out = _readonly_text(ip_box, height=9)
+
+    def run_ip() -> None:
+        _set_text(ip_out, netcalc.format_rows(netcalc.calculate(ip_value.get(), ip_probe.get())))
+
+    ttk.Button(ip_form, text="Hesapla", style="Accent.TButton", command=run_ip).pack(side="left")
+
+    code_box = ttk.LabelFrame(box, text="Kod cozucu (Base64 / URL / hex / ROT13 / ikili / ters)")
+    code_box.pack(fill="both", expand=True, pady=(0, 8))
+    code_form = ttk.Frame(code_box)
+    code_form.pack(fill="x", padx=8, pady=6)
+    code_input = tk.Text(code_form, height=3, wrap="word", relief="flat", borderwidth=1,
+                         bg=COLORS["panel2"], fg=COLORS["fg"], font=("Cascadia Mono", 9))
+    code_input.pack(fill="x", pady=(0, 6))
+    code_row = ttk.Frame(code_form)
+    code_row.pack(fill="x")
+    ttk.Label(code_row, text="Tur:", width=6, anchor="w").pack(side="left")
+    code_kind = tk.StringVar(value="base64")
+    ttk.Combobox(code_row, textvariable=code_kind, state="readonly", width=12,
+                 values=list(codec.KINDS)).pack(side="left", padx=(0, 8))
+    code_out = _readonly_text(code_box, height=8)
+
+    def code_text() -> str:
+        try:
+            return code_input.get("1.0", "end").strip()
+        except Exception:
+            return ""
+
+    def run_encode() -> None:
+        data = codec.encode(code_text(), code_kind.get())
+        _set_text(code_out, data["sonuc"] or "Hata: {}".format(data["hata"]))
+
+    def run_decode() -> None:
+        data = codec.decode(code_text(), code_kind.get())
+        _set_text(code_out, data["sonuc"] or "Hata: {}".format(data["hata"]))
+
+    def run_detect() -> None:
+        found = codec.detect(code_text())
+        if not found:
+            _set_text(code_out, "Bilinen bir kodlama tespit edilemedi.")
+            return
+        lines = ["{} -> {}".format(item["tur"], item["sonuc"][:400]) for item in found]
+        _set_text(code_out, "\n\n".join(lines))
+
+    ttk.Button(code_row, text="Kodla", style="Accent.TButton", command=run_encode).pack(
+        side="left", padx=(0, 6))
+    ttk.Button(code_row, text="Coz", command=run_decode).pack(side="left", padx=(0, 6))
+    ttk.Button(code_row, text="Tespit et", command=run_detect).pack(side="left")
+
+    time_box = ttk.LabelFrame(box, text="Zaman damgasi donusturucu")
+    time_box.pack(fill="x")
+    time_form = ttk.Frame(time_box)
+    time_form.pack(fill="x", padx=8, pady=6)
+    ttk.Label(time_form, text="Deger:", width=8, anchor="w").pack(side="left")
+    time_value = tk.StringVar()
+    ttk.Entry(time_form, textvariable=time_value, width=34).pack(side="left", padx=(0, 8))
+    time_out = _readonly_text(time_box, height=7)
+
+    def run_time() -> None:
+        _set_text(time_out, timeutil.format_rows(timeutil.convert(time_value.get())))
+
+    def run_now() -> None:
+        _set_text(time_out, timeutil.format_rows(timeutil.now_rows()))
+
+    ttk.Button(time_form, text="Donustur", style="Accent.TButton", command=run_time).pack(
+        side="left", padx=(0, 6))
+    ttk.Button(time_form, text="Simdi", command=run_now).pack(side="left")
+    return panel
+
+
+# ------------------------------------------------------------------ gecmis / istatistik / notlar
+def build_history_tab(notebook, app) -> PassivePanel:
+    panel = PassivePanel(notebook, "history")
+    box = _section(panel, "Tarama Gecmisi",
+                   "Vakalara kaydedilmis tum taramalar. Bir satiri secerek bulgularini "
+                   "goruntuleyebilirsiniz.")
+
+    bar = ttk.Frame(box)
+    bar.pack(fill="x", pady=(0, 6))
+    ttk.Button(bar, text="Yenile", style="Accent.TButton",
+               command=app.refresh_history).pack(side="left", padx=(0, 6))
+    ttk.Button(bar, text="Secili Taramayi Goster",
+               command=app.show_scan_detail).pack(side="left")
+
+    holder = ttk.Frame(box)
+    holder.pack(fill="both", expand=True, pady=(0, 6))
+    holder.rowconfigure(0, weight=1)
+    holder.columnconfigure(0, weight=1)
+    tree = ttk.Treeview(holder, columns=("id", "zaman", "vaka", "modul", "hedef", "sayi", "sure"),
+                        show="headings", height=9)
+    for key, label, width in (("id", "No", 50), ("zaman", "Zaman", 150), ("vaka", "Vaka", 150),
+                              ("modul", "Modul", 110), ("hedef", "Hedef", 220),
+                              ("sayi", "Bulgu", 70), ("sure", "Sure", 70)):
+        tree.heading(key, text=label)
+        tree.column(key, width=width, anchor="w")
+    scroll = ttk.Scrollbar(holder, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=scroll.set)
+    tree.grid(row=0, column=0, sticky="nsew")
+    scroll.grid(row=0, column=1, sticky="ns")
+    tree.bind("<Double-1>", lambda _event: app.show_scan_detail())
+    panel.history_tree = tree
+
+    panel.history_text = _readonly_text(box, height=10)
+    _set_text(panel.history_text, "Yenile dugmesine basin; kayitli taramalar burada listelenir.")
+    return panel
+
+
+def build_stats_tab(notebook, app) -> PassivePanel:
+    panel = PassivePanel(notebook, "stats")
+    box = _section(panel, "Istatistikler",
+                   "Vaka veritabanindaki ozet sayilar, onem ve modul dagilimlari.")
+    ttk.Button(box, text="Yenile", style="Accent.TButton",
+               command=app.refresh_stats).pack(anchor="w", pady=(0, 6))
+    panel.stats_text = _readonly_text(box, height=24)
+    _set_text(panel.stats_text, "Yenile dugmesine basin.")
+    return panel
+
+
+def build_notes_tab(notebook, app) -> PassivePanel:
+    panel = PassivePanel(notebook, "notes")
+    box = _section(panel, "Bulgu Notlari",
+                   "Vakaya kaydedilmis bulgulara not ekleyin. Notlar veritabaninda saklanir; "
+                   "raporlara girmez. Vaka secili degilse notu olan tum bulgular listelenir.")
+
+    bar = ttk.Frame(box)
+    bar.pack(fill="x", pady=(0, 6))
+    ttk.Button(bar, text="Yenile", style="Accent.TButton",
+               command=app.refresh_notes).pack(side="left", padx=(0, 6))
+    ttk.Label(bar, text="Not:").pack(side="left", padx=(10, 4))
+    note = tk.StringVar()
+    ttk.Entry(bar, textvariable=note, width=44).pack(side="left", padx=(0, 6))
+    ttk.Button(bar, text="Notu Kaydet",
+               command=lambda: app.save_note_selected(note.get())).pack(side="left", padx=(0, 6))
+    ttk.Button(bar, text="Notu Sil",
+               command=lambda: app.save_note_selected("")).pack(side="left")
+    panel.note_var = note
+
+    holder = ttk.Frame(box)
+    holder.pack(fill="both", expand=True)
+    holder.rowconfigure(0, weight=1)
+    holder.columnconfigure(0, weight=1)
+    tree = ttk.Treeview(holder, columns=("id", "vaka", "modul", "baslik", "deger", "not"),
+                        show="headings", height=14)
+    for key, label, width in (("id", "No", 50), ("vaka", "Vaka", 120), ("modul", "Modul", 110),
+                              ("baslik", "Baslik", 200), ("deger", "Deger", 240),
+                              ("not", "Not", 240)):
+        tree.heading(key, text=label)
+        tree.column(key, width=width, anchor="w")
+    scroll = ttk.Scrollbar(holder, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=scroll.set)
+    tree.grid(row=0, column=0, sticky="nsew")
+    scroll.grid(row=0, column=1, sticky="ns")
+    panel.notes_tree = tree
+    return panel
+
 
 
 def bridge_info_text(bridge: Bridge) -> str:

@@ -10,6 +10,7 @@ Teknik bagimliligin **tamami** acik kaynaktir ve API anahtari zorunlu degildir:
 |---|---|---|
 | HTTP istemci | [Requests](https://requests.readthedocs.io) (BSD) | - |
 | DNS sorgulari | [dnspython](https://www.dnspython.org) (ISC) | - |
+| DNS over HTTPS | Cloudflare / Google DoH (anahtarsiz) | - |
 | HTML ayristirma | [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup) (MIT) | - |
 | EXIF / gorsel | [Pillow](https://python-pillow.org) (HPND) | - |
 | Arama | DuckDuckGo HTML, Google News RSS, Bing | - |
@@ -64,10 +65,14 @@ Sonuc tablosunda ve raporda **gercekten gozlemlenmis** veriler yer alir:
 
 ### Bilinen sinirlar (acikca)
 
-- **TikTok, Instagram, X (Twitter), Facebook** gibi platformlar otomatik isteklere WAF
-  sayfasi doner. Bu platformlarda hesap varligi otomatik dogrulanamaz; uygulama
-  "erisim engellendi" der ve tarayicida kontrol etmenizi onerir. Sahte "bulundu"
-  bilgisi uretilmez.
+- **Facebook** otomatik isteklere WAF sayfasi doner; hesap varligi otomatik
+  dogrulanamaz. Uygulama "erisim engellendi" der ve tarayicida kontrol etmenizi
+  onerir. Sahte "bulundu" bilgisi uretilmez.
+- **TikTok, Instagram, YouTube ve X (Twitter)** v1.4.0 surumunden itibaren sistemdeki
+  Google Chrome ile gercekten okunur; sayfa okunamazsa "dogrulanamadi" raporlanir.
+- **X (Twitter)** profil sayfasinda kullanici kimlik numarasi bulunmaz; raporlanmaz.
+- **abuse.ch** (URLhaus, ThreatFox, MalwareBazaar) 21 Ekim 2026 tarihinden beri
+  Auth-Key istedigi icin kullanilmaz; bu kaynaklar uygulamada yoktur.
 - **Bir kisinin IP adresi sosyal medya kullanici adindan acik kaynaklarla elde
   edilemez.** Uygulama bunu yapmaz. Elde edilebilenler: profilde bagli sitenin IP'si
   ve elinizdeki bir e-postanin baslik izi.
@@ -123,6 +128,55 @@ Sonuc tablosunda ve raporda **gercekten gozlemlenmis** veriler yer alir:
 
 ---
 
+## v1.4.0 - 25 yeni ozellik
+
+**A. Yeni tehdit ve ag istihbarati kaynaklari (anahtarsiz)**
+
+| # | Ozellik | Sekme / modul |
+|---|---|---|
+| 1 | AlienVault OTX: IP ve alan adi tehdit pulse kayitlari | Derin Kaynaklar / otx.py |
+| 2 | Feodo Tracker: botnet C2 IP listesi | Derin Kaynaklar / feodo.py |
+| 3 | SANS ISC: IP saldirganlik raporu | Derin Kaynaklar / isc.py |
+| 4 | RIPEstat: on ek, yonlendirme durumu, ASN komsulari | Derin Kaynaklar / bgp.py |
+| 5 | PeeringDB: ASN ag kaydi | Derin Kaynaklar / peeringdb.py |
+| 6 | HackerTarget: ASN / on ek lookup | Derin Kaynaklar / asnlookup.py |
+| 7 | mnemonic.no pasif DNS: gecmis DNS kayitlari | Derin Kaynaklar / pdns.py |
+| 8 | CertSpotter: sertifika seffafligi kayitlari | Derin Kaynaklar / certspotter.py |
+| 9 | subdomain.center: alt alan adi kesfi | Derin Kaynaklar / subcenter.py |
+| 10 | urlscan.io: kayitli tarama kayitlari | Derin Kaynaklar / urlscan.py |
+| 11 | DNS over HTTPS ile DNS kayitlari | DoH DNS / dohdns.py |
+| 12 | DNSBL: yerel cozucu NXDOMAIN ele gecirirse otomatik DoH | IP Adresi / dnsbl.py |
+
+**B. Sosyal medya ve tarayici**
+
+| # | Ozellik | Nerede |
+|---|---|---|
+| 13 | YouTube kanal kontrolu: kimlik, ad, biyografi, abone ve video sayisi | Sosyal Medya / social.py |
+| 14 | X (Twitter) profil kontrolu: takipci, takip edilen, gonderi, katilma tarihi | Sosyal Medya / social.py |
+| 15 | Gercek tarayici ile dork taramasi (Bing, hedef dogrulamali) | Dork (Tarayici) / dorkbrowser.py |
+| 16 | Ekran goruntusu araci: adresi PNG olarak kaydeder | Ekran Goruntusu / shot.py |
+
+**C. Yerel araclar**
+
+| # | Ozellik | Nerede |
+|---|---|---|
+| 17 | IP / CIDR hesaplayici: ag adresi, yayin adresi, kullanilabilir aralik | Yerel Araclar / core/netcalc.py |
+| 18 | Kod cozucu: Base64, URL, hex, ROT13, ikili, ters ve otomatik tespit | Yerel Araclar / core/codec.py |
+| 19 | Zaman damgasi donusturucu: Unix, ISO, milisaniye | Yerel Araclar / core/timeutil.py |
+
+**D. Is akisi ve arayuz (28 sekme)**
+
+| # | Ozellik | Nerede |
+|---|---|---|
+| 20 | Izleme listesi otomatik kontrol zamanlayici | Izleme Listesi |
+| 21 | Vaka veritabani yedekleme ve geri yukleme | Vaka / Rapor |
+| 22 | Tarama gecmisi paneli | Tarama Gecmisi |
+| 23 | Istatistik paneli | Istatistikler |
+| 24 | Bulguya not ekleme | Bulgu Notlari |
+| 25 | Kutuphanesiz XLSX disa aktarma | Vaka / Rapor |
+
+---
+
 ## Telefon Koprusu (cagri kayitlari)
 
 Telefondaki Wanta OSINT, cagri kayitlarini ayni Wi-Fi agindaki laptopa gonderir;
@@ -138,11 +192,11 @@ Ayrinti: [docs/KULLANIM-KILAVUZU.md](docs/KULLANIM-KILAVUZU.md) bolum 11.
 
 ---
 
-## Sosyal Medya (TikTok / Instagram - tarayici ile)
+## Sosyal Medya (TikTok / Instagram / YouTube / X - tarayici ile)
 
-TikTok ve Instagram otomatik HTTP isteklerini engeller. Bu yuzden **Sosyal Medya**
-sekmesi sistemdeki Google Chrome'u kullanir: sayfayi tarayiciya yukletir, gercekten
-okur ve raporlar.
+TikTok, Instagram, YouTube ve X otomatik HTTP isteklerini engeller. Bu yuzden
+**Sosyal Medya** sekmesi sistemdeki Google Chrome'u kullanir: sayfayi tarayiciya
+yukletir, gercekten okur ve raporlar.
 
 - **Hesap var mi:** bulundu / bulunamadi / dogrulanamadi. Veri okunamazsa (giris duvari,
   captcha, engel) "dogrulanamadi" der; tahmin yurutulmez.
@@ -159,7 +213,14 @@ okur ve raporlar.
 - **Kurulum gerekmez:** ek kutuphane yok; yalnizca sistemde Chrome (veya Edge) olmali.
 - **Profil ayrilmis:** kullanicinin kendi Chrome profili kullanilmaz; ayri bir profil
   dizini kullanilir, giris bilgileri ve gecmis karismaz.
-- **Elle kontrol:** sekmedeki "TikTok'u tarayicida ac" ve "Instagram'i tarayicida ac"
+- **YouTube:** kanal kimligi, gorunen ad, biyografi, abone ve video sayisi, anahtar
+  kelimeler, kanal adresi, avatar ve aile dostu bayragi okunur. Olmayan kanal
+  "404 Not Found" basligi ile "yok" olarak raporlanir.
+- **X (Twitter):** gorunen ad, biyografi, takipci / takip edilen / gonderi sayisi,
+  katilma tarihi, avatar ve kapak gorseli okunur. Olmayan hesap "Sayfa bulunamadi"
+  basligi ile "yok" olarak raporlanir. Profil kimlik numarasi sayfada bulunmadigi
+  icin raporlanmaz.
+- **Elle kontrol:** sekmedeki TikTok / Instagram / YouTube / X "tarayicida ac"
   dugmeleri sayfayi normal tarayicida acar.
 
 ---
@@ -234,8 +295,8 @@ derleyip GitHub Release'e yukler.
     python tests/gui_menu.py      # sade arayuz + kisayollar + sorgu filtresi
     python tests/case_flow.py     # vaka olustur -> kaydet -> listele -> raporla -> sil
     python tests/deep_check.py    # derin profil + baslik izi + gercek sonuc kurali
-    python tests/features_check.py  # 30 yeni ozellik (cevrimdisi); --live ile canli kaynaklar
-    python tests/gui_features.py    # 20 sekme + grafik + zaman cizelgesi + kopru
+    python tests/features_check.py  # 107 kontrol (cevrimdisi); --live ile canli kaynaklar
+    python tests/gui_features.py    # 28 sekme + grafik + zaman cizelgesi + kopru
 
 ## Yasal Uyari
 

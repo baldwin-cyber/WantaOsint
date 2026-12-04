@@ -8,7 +8,7 @@ source.include_exts = py,png,jpg,jpeg,kv,atlas,ttf,json,ico,md,txt
 source.include_patterns = src/wanta_osint/**/*.py, android/assets/*.png, README.md, LICENSE
 source.exclude_patterns = .git,.github,tests,build,dist,__pycache__,*.pyc,*.spec,smoke_tmp.py
 
-version = 1.3.0
+version = 1.4.0
 
 requirements = python3,kivy==2.3.0,requests,dnspython
 

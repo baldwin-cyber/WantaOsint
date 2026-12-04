@@ -28,6 +28,17 @@ SOURCES: Dict[str, Tuple[str, str, List[str]]] = {
     "githubsecrets": ("GitHub gizli anahtar / e-posta", "githubsecrets", ["username", "email"]),
     "people": ("Wikidata / Wikipedia kisi aramasi", "people", ["name"]),
     "searx": ("SearXNG meta arama", "searx", ["username", "email", "domain", "name"]),
+    "otx": ("AlienVault OTX (tehdit pulse / itibar)", "otx", ["ip", "domain"]),
+    "feodo": ("Feodo Tracker (botnet C2 listesi)", "feodo", ["ip", "domain"]),
+    "isc": ("SANS ISC IP raporu", "isc", ["ip"]),
+    "bgp": ("RIPEstat ag / BGP bilgisi", "bgp", ["ip", "domain", "asn"]),
+    "peeringdb": ("PeeringDB ASN kaydi", "peeringdb", ["ip", "domain", "asn"]),
+    "asnlookup": ("HackerTarget ASN / on ek lookup", "asnlookup", ["ip", "asn"]),
+    "pdns": ("mnemonic.no pasif DNS", "pdns", ["ip", "domain"]),
+    "certspotter": ("CertSpotter sertifika seffafligi", "certspotter", ["domain"]),
+    "subcenter": ("subdomain.center alt alan adlari", "subcenter", ["domain"]),
+    "urlscan": ("urlscan.io kayitli taramalar", "urlscan", ["ip", "domain"]),
+    "dohdns": ("DoH DNS kayitlari (Cloudflare / Google)", "dohdns", ["ip", "domain"]),
 }
 
 IP_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")

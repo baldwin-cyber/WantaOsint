@@ -14,7 +14,7 @@ Python gerekmez, tek dosyadir.
     pip install -r requirements.txt
     python launcher.py
 
-**Android:** WantaOsint-1.3.0.apk dosyasini telefona indirip "bilinmeyen kaynaklardan
+**Android:** WantaOsint-1.4.0.apk dosyasini telefona indirip "bilinmeyen kaynaklardan
 yukleme" iznini vererek kurun.
 
 ---
@@ -50,6 +50,16 @@ yalnizca gorunumu etkiler; kaydedilen bulgular degismez.
 | **Gorsel / Dosya** | EXIF, GPS, karmalar, PDF meta | foto.jpg |
 | **Vaka / Rapor** | Vaka olusturma, kaydetme, HTML/CSV/MD rapor | - |
 | **Ayarlar** | Ag, API anahtarlari, tema, **kisayollar** | - |
+| **DoH DNS** | DNS kayitlarini HTTPS uzerinden Cloudflare / Google cozuculerine sorar | example.com |
+| **Dork (Tarayici)** | Bing dork sorgularini gercek tarayici ile calistirir | github.com |
+| **Ekran Goruntusu** | Adresi gizli Chrome ile acip PNG olarak kaydeder | https://example.com |
+| **Yerel Araclar** | IP/CIDR hesaplayici, kod cozucu, zaman damgasi (ag sorgusu yok) | 192.168.1.0/24 |
+| **Tarama Gecmisi** | Vakalara kaydedilmis taramalar ve bulgulari | - |
+| **Istatistikler** | Vaka veritabani ozet sayilari | - |
+| **Bulgu Notlari** | Kaydedilmis bulgulara not ekleme | - |
+
+Kenar cubugunda toplam **28 arac** vardir. Tablo en sik kullanilanlari ve v1.4.0 ile
+gelenleri listeler.
 
 ---
 
@@ -82,9 +92,11 @@ Bulunan her hesap icin herkese acik profil verisi cekilir:
 
 **Getiremez:**
 
-- **TikTok, Instagram, X (Twitter), Facebook** otomatik isteklere WAF engel sayfasi
-  doner. Bu platformlarda hesap varligi otomatik dogrulanamaz; uygulama
-  "erisim engellendi" der. Sahte "hesap bulundu" bilgisi uretilmez.
+- **Facebook** otomatik isteklere WAF engel sayfasi doner; hesap varligi otomatik
+  dogrulanamaz ve uygulama "erisim engellendi" der. Sahte "hesap bulundu" bilgisi
+  uretilmez.
+- **TikTok, Instagram, YouTube ve X (Twitter)** v1.4.0 surumunden itibaren sistemdeki
+  Google Chrome ile gercekten okunur. Sayfa okunamazsa "dogrulanamadi" raporlanir.
 - **Bir kisinin IP adresi sosyal medya kullanici adindan acik kaynaklarla elde
   edilemez.** Uygulama bunu yapmaz ve yapmaya calismaz. Elde edilebilenler:
   profilde bagli sitenin IP'si ve elinizdeki bir e-postanin baslik izi.
@@ -163,7 +175,16 @@ Anahtarlari **Ayarlar** sekmesine yazin. Anahtar yoksa ilgili kontrol
     python launcher.py --module ip --target 8.8.8.8 --quiet
 
 Moduller: target, usernames, deep, email, phone, domain, ip, mailtrace, media,
-files, search, archive, github, leaks, dorks, social.
+files, search, archive, github, leaks, dorks, social, otx, feodo, isc, bgp,
+peeringdb, asnlookup, pdns, certspotter, subcenter, urlscan, dohdns, dnsbl,
+dorkbrowser, shot.
+
+Yeni moduller ornegi:
+
+    python launcher.py --module otx --target 8.8.8.8
+    python launcher.py --module dohdns --target example.com
+    python launcher.py --module bgp --target AS15169
+    python launcher.py --module shot --target https://example.com --path goruntu.png
 
 Sosyal medya ornegi (Chrome ile TikTok + Instagram):
 
@@ -206,13 +227,13 @@ zenginlestirmesi calistirir (ulke / operator, web izleri).
 
 ---
 
-## 12. Sosyal Medya (TikTok / Instagram)
+## 12. Sosyal Medya (TikTok / Instagram / YouTube / X)
 
-TikTok ve Instagram otomatik isteklere engel sayfasi doner. **Sosyal Medya** sekmesi bu
-yuzden sistemdeki Google Chrome'u kullanir.
+TikTok, Instagram, YouTube ve X otomatik isteklere engel sayfasi doner. **Sosyal Medya**
+sekmesi bu yuzden sistemdeki Google Chrome'u kullanir.
 
 1. Sekmede kullanici adini yazin (adres de yapistirabilirsiniz).
-2. TikTok ve/veya Instagram kutusunu secin, **Tara** dugmesine basin.
+2. TikTok, Instagram, YouTube ve/veya X kutusunu secin, **Tara** dugmesine basin.
 3. Uygulama Chrome'u gizli modda calistirir, sayfayi yukler ve okur. TikTok 30-45 saniye
    surebilir.
 
@@ -233,6 +254,17 @@ yuzden sistemdeki Google Chrome'u kullanir.
 - **Arsiv kaniti:** iki platformda da Wayback'teki en eski kopya raporlanir; bu, hesabin
   en gec o tarihte var oldugunu gosterir.
 
+**YouTube ve X'te ne okunur**
+
+- **YouTube:** kanal kimligi, gorunen ad, biyografi, kanal adresi, anahtar kelimeler,
+  aile dostu bayragi, avatar, abone sayisi ve video sayisi okunur. Olmayan kanal
+  "404 Not Found" basligi ile "yok" olarak raporlanir.
+- **X (Twitter):** gorunen ad, biyografi, takipci sayisi, takip edilen sayisi, gonderi
+  sayisi, katilma tarihi, avatar ve kapak gorseli okunur. Olmayan hesap
+  "Sayfa bulunamadi" basligi ile "yok" olarak raporlanir.
+- **X'te raporlanmayan:** profil sayfasinda kullanici kimlik numarasi bulunmaz;
+  uygulama bu alani uretmez.
+
 **Kime ait**
 
 Acik kaynaklardan kesin kimlik cikmaz. Uygulama yalnizca sayfada gercekten gorunen veriyi
@@ -250,7 +282,64 @@ avatar ve biyografi benzerligini kullanir.
 
 ---
 
-## 13. Gelistirme
+## 13. Yeni araclar ve paneller (v1.4.0)
+
+### DoH DNS
+
+Yerel DNS cozucunuz bulunamayan adlari baska bir IP'ye yonlendirebilir; bu durumda
+"bu alan adi var mi" sorusu yanlis cevaplanir. **DoH DNS** sekmesi sorgulari dogrudan
+Cloudflare ve Google cozuculerine HTTPS uzerinden gonderir.
+
+- Alan adi girilirse A, AAAA, MX, TXT, NS, CNAME, SOA ve CAA kayitlari sorulur.
+- IP girilirse ters DNS (PTR) sorgulanir.
+- Alan adi yoksa "Alan adi yok (NXDOMAIN)" olarak raporlanir.
+
+### Dork (Tarayici)
+
+**Dork Tarayici** sekmesi sorgulari yalnizca uretir. **Dork (Tarayici)** sekmesi ise
+Bing'i sistemdeki Google Chrome ile gizli modda acar ve sorgulari gercekten calistirir.
+
+- Sorgular tirnakli hedefle kurulur: "hedef", "hedef" filetype:pdf, "hedef" "index of", "@hedef".
+- Yalnizca adresinde, basliginda veya ozetinde hedefin gectigi sonuclar bulgu olur.
+- Bing `site:` isleci guvenilir calismadigi icin kullanilmaz.
+
+### Ekran Goruntusu
+
+Adresi gizli Chrome ile acar ve PNG olarak kaydeder. Dosya yolu bos birakilirsa uygulama
+veri klasorundeki `ekran_goruntuleri` dizinine yazilir. Genislik ve yukseklik ayarlanabilir.
+
+### Yerel Araclar
+
+Ag sorgusu yapmadan calisan uc arac:
+
+- **IP / CIDR hesaplayici:** ag adresi, yayin adresi, kullanilabilir adres araligi,
+  toplam adres sayisi ve "bu IP bu agin icinde mi" kontrolu.
+- **Kod cozucu:** Base64, URL, hex, ROT13, ikili ve ters cevirici; ayrica otomatik tespit.
+- **Zaman damgasi donusturucu:** Unix saniye / milisaniye, ISO 8601 ve okunabilir tarih.
+
+### Tarama Gecmisi, Istatistikler, Bulgu Notlari
+
+- **Tarama Gecmisi:** vakalara kaydedilmis tum taramalar; bir satiri secince bulgulari
+  alt panelde gosterilir.
+- **Istatistikler:** vaka veritabanindaki ozet sayilar, onem ve modul dagilimlari.
+- **Bulgu Notlari:** vakaya kaydedilmis bulgulara not eklenir. Notlar veritabaninda
+  saklanir, raporlara girmez.
+
+### Izleme zamanlayici
+
+**Izleme Listesi** sekmesindeki zamanlayici, listedeki hedefleri belirlediginiz aralikta
+otomatik yeniden tarar. Onay kutusunu acin, araligi (dakika) girin ve durumu izleyin.
+Ayar `settings.json` dosyasina yazilir; uygulama acilirken son durum geri yuklenir.
+
+### Yedekleme, geri yukleme ve XLSX
+
+**Vaka / Rapor** sekmesindeki **Yedekle** dugmesi vaka veritabanini bir dosyaya kopyalar;
+**Geri yukle** dugmesi secilen yedekten geri yukler. **XLSX** dugmesi raporu Excel
+dosyasi olarak yazar; ek kutuphane gerekmez.
+
+---
+
+## 14. Gelistirme
 
     # testler
     python tests/smoke_check.py    # canli ag dogrulamasi + sahte bulgu denetimi
@@ -258,8 +347,8 @@ avatar ve biyografi benzerligini kullanir.
     python tests/gui_menu.py       # sade arayuz + kisayollar + sorgu filtresi
     python tests/case_flow.py      # vaka akisi
     python tests/deep_check.py     # derin profil + baslik izi
-    python tests/features_check.py # 30 yeni ozellik (cevrimdisi); --live ile canli kaynaklar
-    python tests/gui_features.py   # 20 sekme + grafik + zaman cizelgesi + kopru
+    python tests/features_check.py # 107 kontrol (cevrimdisi); --live ile canli kaynaklar
+    python tests/gui_features.py   # 28 sekme + grafik + zaman cizelgesi + kopru
 
     # EXE derle
     cd build && powershell -ExecutionPolicy Bypass -File build_exe.ps1
@@ -269,9 +358,9 @@ avatar ve biyografi benzerligini kullanir.
     cd android && buildozer android debug
 
     # GitHub'a yayinla
-    python tools/publish_release.py --repo WantaOsint --tag v1.3.0
+    python tools/publish_release.py --repo WantaOsint --tag v1.4.0
     python tools/push.py "degisiklik mesaji"
-    python tools/dispatch_apk.py --tag v1.3.0
+    python tools/dispatch_apk.py --tag v1.4.0
 
 Cekirdek API (src/wanta_osint/core/) ve moduller (src/wanta_osint/modules/)
 arayuzden bagimsizdir.

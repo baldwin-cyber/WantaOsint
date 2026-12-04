@@ -14,6 +14,7 @@ Tahmin yurutulmez; okunamayan hicbir alan raporlanmaz.
 from __future__ import annotations
 
 import datetime
+import html as html_mod
 import json
 import re
 from typing import Any, Dict, List, Optional
@@ -23,9 +24,15 @@ from urllib.parse import quote
 from ..core import browser
 from ..core.findings import Finding, Result
 from ..core.net import Http
+from ..core.utils import meta_value
 from .deep import extract_emails, extract_phones
 
-PLATFORMS = {"tiktok": "TikTok", "instagram": "Instagram"}
+PLATFORMS = {
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "youtube": "YouTube",
+    "x": "X (Twitter)",
+}
 
 TIKTOK_NOT_FOUND_CODES = (10221,)
 
@@ -43,14 +50,23 @@ def _fold(text: Any) -> str:
 
 def profile_url(platform: str, username: str) -> str:
     name = (username or "").strip().lstrip("@")
-    if str(platform).lower().startswith("insta"):
+    key = str(platform).lower()
+    if key.startswith("insta"):
         return "https://www.instagram.com/{}/".format(name)
+    if key.startswith("you"):
+        if name.lower().startswith("uc") and len(name) == 24:
+            return "https://www.youtube.com/channel/{}".format(name)
+        return "https://www.youtube.com/@{}".format(name)
+    if key == "x" or key.startswith("twit"):
+        return "https://x.com/{}".format(name)
     return "https://www.tiktok.com/@{}".format(name)
 
 
 def _username_from_target(text: str) -> str:
     value = str(text or "").strip()
-    if "tiktok.com" in value.lower() or "instagram.com" in value.lower():
+    lowered = value.lower()
+    if "tiktok.com" in lowered or "instagram.com" in lowered or "youtube.com" in lowered \
+            or "x.com" in lowered or "twitter.com" in lowered:
         value = value.split("?")[0].split("#")[0].rstrip("/")
         value = value.split("/")[-1]
     return value.lstrip("@").strip()
@@ -327,6 +343,156 @@ def parse_instagram(html: str, username: str) -> Dict[str, Any]:
     return info
 
 
+def parse_youtube(html: str, username: str) -> Dict[str, Any]:
+    """YouTube kanal sayfasindan dogrulanmis bilgileri ayiklar."""
+    wanted = _username_from_target(username).lower()
+    is_channel_id = wanted.startswith("uc") and len(wanted) == 24
+    info: Dict[str, Any] = {
+        "platform": "YouTube",
+        "kullanici_adi": wanted,
+        "url": profile_url("youtube", wanted),
+        "durum": "belirsiz",
+        "baslik": _title(html),
+        "not": "",
+    }
+    if not html:
+        info["not"] = "Sayfa alinamadi"
+        return info
+
+    external = _json_str(html, "externalId")
+    vanity = _json_str(html, "vanityChannelUrl")
+    if is_channel_id:
+        matched = bool(external) and external.lower() == wanted
+    else:
+        matched = bool(vanity) and vanity.lower().rstrip("/").endswith("/@" + wanted)
+
+    if matched:
+        info.update({
+            "durum": "var",
+            "id": external,
+            "gorunen_ad": meta_value(html, "og:title") or _json_str(html, "title"),
+            "biyografi": (meta_value(html, "og:description")
+                          or meta_value(html, "description"))[:600],
+            "avatar": meta_value(html, "og:image"),
+            "kanal_adresi": meta_value(html, "og:url") or vanity,
+            "anahtar_kelimeler": _json_str(html, "keywords")[:300],
+        })
+        if _json_bool(html, "isFamilySafe") is not None:
+            info["aile_dostu"] = _json_bool(html, "isFamilySafe")
+        for match in re.finditer(r'aria-label="([^"]*(?:abone|subscriber)[^"]*)"', html,
+                                 re.IGNORECASE):
+            label = html_mod.unescape(match.group(1))
+            if not re.search(r"\d", label):
+                continue
+            sub = re.search(
+                r"([\d][\d.,]*\s*(?:milyon|bin|Mn|B|K|million|thousand)?\s*"
+                r"(?:abone|subscribers?))", label, re.IGNORECASE)
+            video = re.search(
+                r"([\d][\d.,]*\s*(?:milyon|bin|Mn|B|K|million|thousand)?\s*videos?)",
+                label, re.IGNORECASE)
+            if sub and not info.get("abone_metin"):
+                info["abone_metin"] = sub.group(1).strip()
+            if video and not info.get("video_metin"):
+                info["video_metin"] = video.group(1).strip()
+        return info
+
+    title = _fold(info["baslik"])
+    if "404" in title or "not found" in title or "bulunamadi" in title:
+        info["durum"] = "yok"
+        info["not"] = "Sayfa basligi 404 / bulunamadi diyor"
+        return info
+    if external:
+        info["not"] = "Sayfa baska bir kanala ait gorunuyor (kanal kimligi: {})".format(external)
+        return info
+    info["not"] = "Kanal verisi okunamadi (giris duvari, captcha veya engel olabilir)"
+    return info
+
+
+def parse_x(html: str, username: str) -> Dict[str, Any]:
+    """X (Twitter) profil sayfasindan dogrulanmis bilgileri ayiklar."""
+    wanted = _username_from_target(username).lower()
+    info: Dict[str, Any] = {
+        "platform": "X (Twitter)",
+        "kullanici_adi": wanted,
+        "url": profile_url("x", wanted),
+        "durum": "belirsiz",
+        "baslik": _title(html),
+        "not": "",
+    }
+    if not html:
+        info["not"] = "Sayfa alinamadi"
+        return info
+
+    title = info["baslik"]
+    handle_match = re.search(r"\(@([^)]+)\)", title)
+    creator = meta_value(html, "twitter:creator").lstrip("@")
+    handle = (handle_match.group(1) if handle_match else creator).lower()
+
+    if handle and handle == wanted:
+        name = ""
+        name_match = re.match(r"^(.*?)\s*\(@", title)
+        if name_match:
+            name = name_match.group(1).strip()
+        info.update({
+            "durum": "var",
+            "gorunen_ad": name or meta_value(html, "og:title"),
+            "biyografi": (meta_value(html, "og:description")
+                          or meta_value(html, "description"))[:600],
+            "avatar": meta_value(html, "og:image"),
+        })
+        banner = meta_value(html, "twitter:image")
+        if banner:
+            info["kapak"] = banner
+
+        for kind, key in (("verified_followers", "takipci_metin"),
+                          ("followers", "takipci_metin"),
+                          ("following", "takip_metin")):
+            if info.get(key):
+                continue
+            match = re.search(
+                r'href="/([^/"]+)/' + kind + r'"[^>]*>.{0,500}?>([^<]{1,40})<',
+                html, re.DOTALL)
+            if match:
+                value = re.sub(r"\s+", " ", html_mod.unescape(match.group(2))).strip()
+                if re.search(r"\d", value):
+                    info[key] = value
+
+        pairs: Dict[str, Dict[str, str]] = {}
+        for kind, index, value in re.findall(
+                r'<meta name="twitter:(label|data)(\d)" content="([^"]*)"', html):
+            pairs.setdefault(index, {})[kind] = html_mod.unescape(value)
+        for item in pairs.values():
+            label = _fold(item.get("label") or "")
+            value = (item.get("data") or "").strip()
+            if not value:
+                continue
+            if "tarih" in label or "date" in label or "joined" in label or "katilma" in label:
+                info["katilma"] = value
+            else:
+                info["gonderi_metin"] = value
+        return info
+
+    folded = _fold(title)
+    if "bulunamadi" in folded or "not found" in folded or "page not found" in folded \
+            or "404" in folded:
+        info["durum"] = "yok"
+        info["not"] = "Sayfa basligi bu hesabin bulunamadigini soyluyor"
+        return info
+    if handle:
+        info["not"] = "Sayfa baska bir hesaba ait gorunuyor (@{})".format(handle)
+        return info
+    info["not"] = "Profil verisi okunamadi (giris duvari veya engel olabilir)"
+    return info
+
+
+PARSERS = {
+    "tiktok": parse_tiktok,
+    "instagram": parse_instagram,
+    "youtube": parse_youtube,
+    "x": parse_x,
+}
+
+
 ARCHIVE_CDX = ("https://web.archive.org/cdx/search/cdx?url={pattern}&output=json"
                "&fl=timestamp,original,statuscode&filter=statuscode:200&limit=5")
 
@@ -343,27 +509,45 @@ def _stamp_date(stamp: str) -> str:
 
 
 def _archive_first(http, url: str):
-    """Profil adresinin en eski Wayback kaydini dondurur: (tarih damgasi, arsiv adresi)."""
+    """Profil adresinin en eski Wayback kaydini dondurur.
+
+    Donen deger: (tarih damgasi, arsiv adresi, durum)
+
+        kayit         : en eski kayit bulundu
+        yok           : TUM sorgular yanit verdi ve kayit cikmadi
+        sorgulanamadi : en az bir sorgu basarisiz oldu; yokluk iddia EDILMEZ
+    """
     if http is None:
-        return "", ""
+        return "", "", "sorgulanamadi"
     bare = str(url or "").replace("https://", "").replace("http://", "").rstrip("/")
     if not bare:
-        return "", ""
+        return "", "", "sorgulanamadi"
+    answered = 0
+    failed = 0
     for pattern in (quote(bare), quote(bare + "*")):
         try:
             response = http.cached_get(ARCHIVE_CDX.format(pattern=pattern),
                                        namespace="social", timeout=25)
         except Exception:
+            failed += 1
+            continue
+        if not getattr(response, "ok", False) or getattr(response, "truncated", False):
+            failed += 1
             continue
         text = getattr(response, "text", "") or ""
-        if not getattr(response, "ok", False) or not text.strip():
+        if not text.strip() or getattr(response, "decode_error", ""):
+            failed += 1
             continue
         try:
             data = json.loads(text)
         except Exception:
+            failed += 1
             continue
-        if not (isinstance(data, list) and len(data) > 1 and isinstance(data[0], list)):
+        # Yalnizca baslik satiri donen yanit "kayit yok" demektir; okunmus sayilir.
+        if not (isinstance(data, list) and data and isinstance(data[0], list)):
+            failed += 1
             continue
+        answered += 1
         rows = [row for row in data[1:]
                 if isinstance(row, list) and row and str(row[0]).isdigit()]
         if not rows:
@@ -372,14 +556,19 @@ def _archive_first(http, url: str):
         first = rows[0]
         stamp = str(first[0])
         original = str(first[1]) if len(first) > 1 else ""
-        return stamp, "https://web.archive.org/web/{}/{}".format(stamp, original or bare)
-    return "", ""
+        return stamp, "https://web.archive.org/web/{}/{}".format(stamp, original or bare), "kayit"
+    if answered and not failed:
+        return "", "", "yok"
+    return "", "", "sorgulanamadi"
 
 
 def _add_archive(result: Result, http, label: str, url: str) -> None:
-    """Hesabin en gec ne zaman var oldugunu gosteren arsiv kanitini ekler."""
-    stamp, archive_url = _archive_first(http, url)
-    if stamp:
+    """Hesabin en gec ne zaman var oldugunu gosteren arsiv kanitini ekler.
+
+    Sorgu basarisiz olduysa "kayit yok" DENMEZ; "dogrulanamadi" raporlanir.
+    """
+    stamp, archive_url, durum = _archive_first(http, url)
+    if durum == "kayit" and stamp:
         result.add(Finding(
             module="social",
             title="{}: En eski arsiv kaydi".format(label),
@@ -392,15 +581,29 @@ def _add_archive(result: Result, http, label: str, url: str) -> None:
         ))
         return
     bare = str(url or "").replace("https://", "").replace("http://", "").rstrip("/")
+    if durum == "yok":
+        result.add(Finding(
+            module="social",
+            title="{}: Arsiv kaydi bulunamadi".format(label),
+            value=url,
+            url="https://web.archive.org/web/*/" + bare,
+            severity="info",
+            confidence="high",
+            detail="Wayback sorgulari yanit verdi ve bu profil adresi icin kayit bulunamadi "
+                   "(hesap yeni olabilir ya da arsivlenmemis)",
+            kind="info",
+        ))
+        return
+    result.error("{}: Wayback arsiv sorgusu yapilamadi".format(label))
     result.add(Finding(
         module="social",
-        title="{}: Arsiv kaydi bulunamadi".format(label),
+        title="{}: Arsiv kaydi dogrulanamadi".format(label),
         value=url,
         url="https://web.archive.org/web/*/" + bare,
         severity="info",
-        confidence="medium",
-        detail="Wayback bu profil adresi icin kayit bulamadi "
-               "(hesap yeni olabilir ya da arsivlenmemis)",
+        confidence="low",
+        detail="Wayback sorgusu yanit vermedi; bu adresin arsivde kaydi olup olmadigi "
+               "BILINMIYOR. Adresi tarayicida acarak elle kontrol edebilirsiniz.",
         kind="info",
     ))
 
@@ -486,7 +689,32 @@ def _add_findings(result: Result, info: Dict[str, Any]) -> None:
     if info.get("id"):
         info_finding("Kullanici kimligi (ID)", str(info["id"]),
                      "Platformun bu hesaba verdigi kimlik numarasi")
-    if not created:
+    if info.get("katilma"):
+        info_finding("Katilma tarihi", str(info["katilma"]),
+                     "Profil sayfasindaki katilma bilgisi (ay ve yil)")
+    if info.get("abone_metin"):
+        info_finding("Abone sayisi", str(info["abone_metin"]),
+                     "Kanal sayfasindaki abone sayisi metni")
+    if info.get("video_metin"):
+        info_finding("Video sayisi", str(info["video_metin"]),
+                     "Kanal sayfasindaki video sayisi metni")
+    if info.get("takipci_metin"):
+        info_finding("Takipci sayisi", str(info["takipci_metin"]),
+                     "Profil sayfasindaki takipci sayisi metni")
+    if info.get("takip_metin"):
+        info_finding("Takip edilen", str(info["takip_metin"]),
+                     "Profil sayfasindaki takip edilen sayisi metni")
+    if info.get("gonderi_metin"):
+        info_finding("Gonderi sayisi", str(info["gonderi_metin"]),
+                     "Profil sayfasindaki gonderi sayisi metni")
+    if info.get("anahtar_kelimeler"):
+        info_finding("Anahtar kelimeler", str(info["anahtar_kelimeler"])[:300],
+                     "Kanal sayfasinda gomulu anahtar kelimeler", confidence="medium")
+    if info.get("kanal_adresi"):
+        info_finding("Kanal adresi", str(info["kanal_adresi"]), "Sayfanin bildirdigi kanal adresi")
+    if info.get("aile_dostu") is not None:
+        info_finding("Aile dostu icerik", "evet" if info["aile_dostu"] else "hayir")
+    if not created and not info.get("katilma"):
         result.add(Finding(
             module="social",
             title="{}: Acilis tarihi".format(label),
@@ -586,7 +814,8 @@ def run(http: Http, target: str, platforms=None, progress=None) -> Result:
                 kind="info",
             ))
             continue
-        info = parse_tiktok(html, username) if key == "tiktok" else parse_instagram(html, username)
+        parser = PARSERS.get(key, parse_tiktok)
+        info = parser(html, username)
         info["url"] = url
         _add_findings(result, info)
         if info.get("durum") == "var":

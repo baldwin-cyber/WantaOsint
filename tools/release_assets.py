@@ -28,7 +28,7 @@ def headers(value: str) -> dict:
 
 def main() -> int:
     value = token()
-    for tag in ("v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"):
+    for tag in ("v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0", "v1.4.0"):
         response = requests.get("{}/repos/{}/releases/tags/{}".format(API, REPO, tag),
                                 headers=headers(value), timeout=60)
         if response.status_code != 200:

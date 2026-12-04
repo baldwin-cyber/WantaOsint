@@ -5,9 +5,10 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .utils import app_data_dir
 
@@ -79,6 +80,9 @@ class Store:
             pass
         with self._session() as conn:
             conn.executescript(SCHEMA)
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(findings)")]
+            if "notlar" not in columns:
+                conn.execute("ALTER TABLE findings ADD COLUMN notlar TEXT DEFAULT ''")
 
     # ------------------------------------------------------------------
     def create_case(self, name: str, notes: str = "") -> int:
@@ -150,3 +154,151 @@ class Store:
         case["findings"] = [dict(row) for row in rows]
         case["scans"] = [dict(row) for row in scans]
         return case
+
+    # ------------------------------------------------------------------
+    # notlar
+    # ------------------------------------------------------------------
+    def set_note(self, finding_id: int, note: str) -> None:
+        """Bir bulguya not ekler / gunceller."""
+        with self._session() as conn:
+            conn.execute("UPDATE findings SET notlar = ? WHERE id = ?",
+                         (note or "", int(finding_id)))
+
+    def get_note(self, finding_id: int) -> str:
+        with self._session() as conn:
+            row = conn.execute("SELECT notlar FROM findings WHERE id = ?",
+                               (int(finding_id),)).fetchone()
+        return str(row["notlar"] or "") if row else ""
+
+    def notes(self, limit: int = 200) -> List[dict]:
+        """Notu olan bulgular."""
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT f.id, f.case_id, c.name AS case_name, f.module, f.target, f.title,"
+                " f.value, f.notlar, f.created_at FROM findings f"
+                " LEFT JOIN cases c ON c.id = f.case_id"
+                " WHERE f.notlar IS NOT NULL AND f.notlar <> ''"
+                " ORDER BY f.id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # tarama gecmisi ve istatistik
+    # ------------------------------------------------------------------
+    def history(self, limit: int = 200, case_id: Optional[int] = None) -> List[dict]:
+        """Kaydedilmis taramalar (en yeni once)."""
+        query = (
+            "SELECT s.id, s.case_id, c.name AS case_name, s.module, s.target, s.created_at,"
+            " s.payload FROM scans s LEFT JOIN cases c ON c.id = s.case_id"
+        )
+        params: List[object] = []
+        if case_id is not None:
+            query += " WHERE s.case_id = ?"
+            params.append(int(case_id))
+        query += " ORDER BY s.id DESC LIMIT ?"
+        params.append(int(limit))
+        with self._session() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+        items: List[dict] = []
+        for row in rows:
+            item = dict(row)
+            payload = item.pop("payload", "") or "{}"
+            try:
+                data = json.loads(payload)
+            except Exception:
+                data = {}
+            findings = data.get("findings") if isinstance(data.get("findings"), list) else []
+            item["bulgu_sayisi"] = len([entry for entry in findings
+                                        if isinstance(entry, dict) and entry.get("kind") != "query"])
+            item["sure"] = data.get("duration") or 0
+            items.append(item)
+        return items
+
+    def scan_findings(self, scan_id: int) -> List[dict]:
+        """Bir taramanin kaydedilmis bulgulari (payload icinden)."""
+        with self._session() as conn:
+            row = conn.execute("SELECT payload FROM scans WHERE id = ?",
+                               (int(scan_id),)).fetchone()
+        if not row:
+            return []
+        try:
+            data = json.loads(row["payload"] or "{}")
+        except Exception:
+            return []
+        findings = data.get("findings") if isinstance(data.get("findings"), list) else []
+        return [entry for entry in findings if isinstance(entry, dict)]
+
+    def stats(self) -> Dict[str, object]:
+        """Vaka veritabaninin ozet istatistikleri."""
+        with self._session() as conn:
+            cases = conn.execute("SELECT COUNT(*) FROM cases").fetchone()[0]
+            scans = conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+            findings = conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0]
+            notes = conn.execute(
+                "SELECT COUNT(*) FROM findings WHERE notlar IS NOT NULL AND notlar <> ''"
+            ).fetchone()[0]
+            by_severity = {str(row["severity"]): int(row["adet"]) for row in conn.execute(
+                "SELECT severity, COUNT(*) AS adet FROM findings GROUP BY severity"
+                " ORDER BY adet DESC").fetchall()}
+            by_module = {str(row["module"]): int(row["adet"]) for row in conn.execute(
+                "SELECT module, COUNT(*) AS adet FROM findings GROUP BY module"
+                " ORDER BY adet DESC LIMIT 15").fetchall()}
+            top_targets = [(str(row["target"]), int(row["adet"])) for row in conn.execute(
+                "SELECT target, COUNT(*) AS adet FROM findings WHERE target <> ''"
+                " GROUP BY target ORDER BY adet DESC LIMIT 10").fetchall()]
+            last_scan = conn.execute(
+                "SELECT created_at FROM scans ORDER BY id DESC LIMIT 1").fetchone()
+        return {
+            "vaka": int(cases),
+            "tarama": int(scans),
+            "bulgu": int(findings),
+            "not": int(notes),
+            "onem_dagilimi": by_severity,
+            "modul_dagilimi": by_module,
+            "hedefler": top_targets,
+            "son_tarama": str(last_scan["created_at"]) if last_scan else "",
+        }
+
+    # ------------------------------------------------------------------
+    # yedekleme / geri yukleme
+    # ------------------------------------------------------------------
+    def backup(self, path: str) -> str:
+        """Veritabanini tutarli bir kopyaya yazar; dosya yolunu dondurur."""
+        target = os.path.abspath(path)
+        directory = os.path.dirname(target)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        source = self._connect()
+        try:
+            destination = sqlite3.connect(target)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+        finally:
+            source.close()
+        return target
+
+    def restore(self, path: str) -> str:
+        """Yedek dosyasini geri yukler; onceki durum yedeklenir."""
+        source = os.path.abspath(path)
+        if not os.path.isfile(source):
+            raise FileNotFoundError("Yedek dosyasi bulunamadi: {}".format(source))
+        check = sqlite3.connect(source)
+        try:
+            tables = {str(row[0]) for row in check.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        finally:
+            check.close()
+        if not {"cases", "findings", "scans"} <= tables:
+            raise ValueError("Bu dosya bir Wanta OSINT vaka veritabani degil")
+        safety = self.path + ".geri-yukleme-oncesi"
+        if os.path.isfile(self.path):
+            try:
+                shutil.copy2(self.path, safety)
+            except Exception:
+                pass
+        shutil.copy2(source, self.path)
+        self._init_schema()
+        return safety

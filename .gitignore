@@ -18,6 +18,7 @@ dist/
 *.log
 data/
 *.sqlite3
+build/_net_smoke_tmp.py
 android/bin/
 android/.buildozer/
 android/.gradle/

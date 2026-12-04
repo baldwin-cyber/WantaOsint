@@ -112,19 +112,35 @@ def _says_not_found(response) -> str:
     return ""
 
 
-def _mentions_username(response, username: str) -> bool:
+def _mentions_username(response, username: str) -> Optional[bool]:
     """Sayfa govdesinde kullanici adi geciyor mu?
 
     Son URL kontrol edilmez: profil adresleri zaten kullanici adini icerir,
     bu yuzden URL her zaman eslesir ve hicbir sey dogrulamaz.
+
+    Donen deger: True (geciyor), False (gecmiyor), None (govde OKUNAMADI).
+    None durumunda "hesap yok" iddia edilmez.
     """
     needle = (username or "").lower()
     if not needle:
         return False
+    if getattr(response, "truncated", False) or getattr(response, "decode_error", ""):
+        return None
     try:
-        return needle in (response.text or "")[:400000].lower()
+        body = response.text or ""
     except Exception:
-        return False
+        return None
+    return needle in body[:400000].lower()
+
+
+def _mention_state(response, username: str, state: str, evidence: str):
+    """Icerik dogrulamasini uygular; govde okunamiyorsa durumu 'blocked' yapar."""
+    mentioned = _mentions_username(response, username)
+    if mentioned is None:
+        return "blocked", "sayfa icerigi okunamadi - otomatik dogrulama yapilamiyor"
+    if mentioned:
+        return state, evidence
+    return "not_found", "kullanici adi sayfa iceriginde gecmiyor"
 
 
 def check_platform(http: Http, platform: Platform, username: str) -> dict:
@@ -182,18 +198,15 @@ def check_platform(http: Http, platform: Platform, username: str) -> dict:
             if hit:
                 state = "not_found"
                 evidence = "icerik: {}".format(hit)
-            elif not _mentions_username(response, username):
-                state = "not_found"
-                evidence = "kullanici adi sayfa iceriginde gecmiyor"
+            else:
+                state, evidence = _mention_state(response, username, state, evidence)
         elif platform.check == "allow":
             lowered = response.text.lower()
             if not any(item.lower() in lowered for item in platform.allow):
                 state = "not_found"
                 evidence = "beklenen icerik bulunamadi"
         else:
-            if not _mentions_username(response, username):
-                state = "not_found"
-                evidence = "kullanici adi sayfa iceriginde gecmiyor"
+            state, evidence = _mention_state(response, username, state, evidence)
     else:
         state = "error"
         evidence = "HTTP {}".format(response.status)

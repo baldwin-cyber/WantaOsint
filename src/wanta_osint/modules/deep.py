@@ -562,8 +562,10 @@ def fetch_profile(http: Http, platform: str, user: str, url: str) -> Optional[di
         return None
     try:
         return fetcher(http, user, url)
-    except Exception:
-        return None
+    except Exception as exc:
+        # Hata yutulmaz: cagiran taraf bunu "detay yok" degil "okunamadi" sayar.
+        return {"platform": platform, "url": url,
+                "hata": "{}: {}".format(type(exc).__name__, exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -636,10 +638,17 @@ def enrich(http: Http, username: str, found_checks: List[dict],
     websites: List[str] = []
     no_detail: List[str] = []
     blocked_detail: List[str] = []
+    failed_detail: List[tuple] = []
 
     for check, profile in zip(found_checks, profiles):
-        if isinstance(profile, Exception) or profile is None:
+        if isinstance(profile, Exception):
+            failed_detail.append((check["platform"], str(profile)))
+            continue
+        if profile is None:
             no_detail.append(check["platform"])
+            continue
+        if profile.get("hata"):
+            failed_detail.append((check["platform"], str(profile["hata"])))
             continue
         if profile.get("blocked"):
             blocked_detail.append(check["platform"])
@@ -720,6 +729,17 @@ def enrich(http: Http, username: str, found_checks: List[dict],
             value=", ".join(sorted(blocked_detail)),
             severity="info", confidence="high",
             detail="Platform otomatik istegi engelledi; tarayicida dogrulanmali",
+            kind="info",
+        ))
+    if failed_detail:
+        for platform, message in failed_detail:
+            result.error("{} detay sorgusu basarisiz: {}".format(platform, message))
+        result.add(Finding(
+            module="deep",
+            title="{} platformda detay sorgusu basarisiz".format(len(failed_detail)),
+            value=", ".join(sorted(platform for platform, _message in failed_detail)),
+            severity="info", confidence="high",
+            detail="Hesap dogrulandi ancak detay okunurken hata olustu; detaylar BILINMIYOR",
             kind="info",
         ))
 

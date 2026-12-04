@@ -26,6 +26,9 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("dorkscan", "Dork Tarayici"),
         ("media", "Gorsel / Dosya"),
         ("social", "Sosyal Medya"),
+        ("dohdns", "DoH DNS"),
+        ("dorkbrowser", "Dork (Tarayici)"),
+        ("shot", "Ekran Goruntusu"),
     ]),
     ("Gorunum", [
         ("timeline", "Zaman Cizelgesi"),
@@ -36,6 +39,10 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("compare", "Vaka Karsilastirma"),
         ("watch", "Izleme Listesi"),
         ("bridge", "Telefon Koprusu"),
+        ("tools", "Yerel Araclar"),
+        ("history", "Tarama Gecmisi"),
+        ("stats", "Istatistikler"),
+        ("notes", "Bulgu Notlari"),
         ("settings", "Ayarlar"),
     ]),
 ]

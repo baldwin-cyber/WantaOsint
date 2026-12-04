@@ -16,7 +16,15 @@ MODULES = [
     "target", "usernames", "deep", "email", "phone", "domain", "ip",
     "mailtrace", "media", "files", "search", "archive", "github", "leaks", "dorks",
     "social",
+    "otx", "feodo", "isc", "bgp", "peeringdb", "asnlookup", "pdns", "certspotter",
+    "subcenter", "urlscan", "dohdns", "dnsbl", "dorkbrowser", "shot",
 ]
+
+# dogrudan "run(http, target)" imzasiyla calisan yeni moduller
+SIMPLE_MODULES = (
+    "otx", "feodo", "isc", "bgp", "peeringdb", "asnlookup", "pdns",
+    "certspotter", "subcenter", "urlscan", "dohdns", "dnsbl",
+)
 
 _OUTPUT: List[str] = []
 
@@ -64,6 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--proxy", default="")
     parser.add_argument("--gui", action="store_true", help="grafik arayuzu ile calistir")
     parser.add_argument("--quiet", action="store_true", help="konsolsuz modda uyari kutusunu kapat")
+    parser.add_argument("--path", default="", help="ekran goruntusu dosya yolu (shot modulu)")
+    parser.add_argument("--max-dorks", dest="max_dorks", type=int, default=3,
+                        help="tarayici dork taramasinda calistirilacak sorgu sayisi")
     return parser
 
 
@@ -86,7 +97,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     http = Http(timeout=args.timeout, proxy=args.proxy or None, workers=args.workers)
     target = args.target
 
-    if args.module == "social":
+    if args.module in SIMPLE_MODULES:
+        from .modules import (asnlookup, bgp, certspotter, dnsbl, dohdns, feodo, isc, otx,
+                              pdns, peeringdb, subcenter, urlscan)
+
+        module_map = {
+            "otx": otx, "feodo": feodo, "isc": isc, "bgp": bgp, "peeringdb": peeringdb,
+            "asnlookup": asnlookup, "pdns": pdns, "certspotter": certspotter,
+            "subcenter": subcenter, "urlscan": urlscan, "dohdns": dohdns, "dnsbl": dnsbl,
+        }
+        result = module_map[args.module].run(http, target)
+    elif args.module == "dorkbrowser":
+        from .modules import dorkbrowser
+
+        result = dorkbrowser.run(http, target, max_dorks=args.max_dorks)
+    elif args.module == "shot":
+        from .modules import shot
+
+        result = shot.run(http, target, path=args.path)
+    elif args.module == "social":
         from .modules import social
 
         result = social.run(http, target)

@@ -317,11 +317,153 @@ def offline():
     check("Sosyal hedeften ad ayiklama",
           social._username_from_target("https://www.tiktok.com/@ornek") == "ornek"
           and social._username_from_target("@ornek") == "ornek")
+    yt_html = (
+        '<html><head><title>Ornek Kanal - YouTube</title>'
+        '<meta property="og:title" content="Ornek Kanal">'
+        '<meta property="og:url" content="https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv">'
+        '<meta property="og:image" content="https://yt3.googleusercontent.com/avatar.jpg">'
+        '<meta property="og:description" content="Kanal aciklamasi">'
+        '</head><body><script>var ytInitialData = {"externalId":"UCabcdefghijklmnopqrstuv",'
+        '"vanityChannelUrl":"http://www.youtube.com/@ornek","keywords":"ornek kanal",'
+        '"isFamilySafe":true};</script>'
+        '<span aria-label="1,2 milyon abone, 345 video"></span></body></html>'
+    )
+    yt = social.parse_youtube(yt_html, "ornek")
+    check("YouTube ayristirma: kanal var", yt["durum"] == "var", yt)
+    check("YouTube ayristirma: kanal kimligi",
+          yt.get("id") == "UCabcdefghijklmnopqrstuv", yt)
+    check("YouTube ayristirma: abone ve video",
+          yt.get("abone_metin") == "1,2 milyon abone" and yt.get("video_metin") == "345 video", yt)
+    yt_missing = social.parse_youtube(
+        "<html><head><title>404 Not Found</title></head></html>", "olmayan")
+    check("YouTube ayristirma: kanal yok", yt_missing["durum"] == "yok", yt_missing)
+
+    x_html = (
+        '<html><head><title>Ornek Hesap (@ornek) / X</title>'
+        '<meta property="og:description" content="Kisa biyografi">'
+        '<meta property="og:image" content="https://pbs.twimg.com/profile_images/1.jpg">'
+        '<meta name="twitter:creator" content="@ornek">'
+        '<meta name="twitter:label1" content="Gönderiler">'
+        '<meta name="twitter:data1" content="1.234">'
+        '<meta name="twitter:label2" content="Katılma tarihi">'
+        '<meta name="twitter:data2" content="Mart 2011">'
+        '</head><body>'
+        '<a href="/ornek/verified_followers"><div><span class="x">12,3&nbsp;B</span></div></a>'
+        '<a href="/ornek/following"><div><span class="x">45</span></div></a>'
+        '</body></html>'
+    )
+    x_info = social.parse_x(x_html, "ornek")
+    check("X ayristirma: hesap var", x_info["durum"] == "var", x_info)
+    check("X ayristirma: katilma tarihi", x_info.get("katilma") == "Mart 2011", x_info)
+    check("X ayristirma: takipci", x_info.get("takipci_metin") == "12,3 B", x_info)
+    check("X ayristirma: takip edilen", x_info.get("takip_metin") == "45", x_info)
+    x_missing = social.parse_x(
+        "<html><head><title>Sayfa bulunamadı / X</title></head></html>", "olmayan")
+    check("X ayristirma: hesap yok", x_missing["durum"] == "yok", x_missing)
+    check("Sosyal adres bicimi (YouTube / X)",
+          social.profile_url("youtube", "ornek") == "https://www.youtube.com/@ornek"
+          and social.profile_url("x", "ornek") == "https://x.com/ornek")
+    check("Sosyal hedeften ad (YouTube / X)",
+          social._username_from_target("https://www.youtube.com/@Ornek") == "Ornek"
+          and social._username_from_target("https://x.com/ornek") == "ornek")
+
     chrome_path = browser_core.find_chrome()
     check("Tarayici yolu gecerli", chrome_path is None or os.path.isfile(chrome_path),
           chrome_path)
     if chrome_path:
         print("      Tarayici: {} ({})".format(browser_core.browser_name(), chrome_path))
+
+    # --- yerel araclar (v1.4.0) ---------------------------------------
+    from wanta_osint.core import codec, doh, netcalc, timeutil
+
+    cidr = netcalc.calculate("192.168.1.0/24", "192.168.1.5")
+    cidr_values = dict(cidr["satirlar"])
+    check("CIDR: ag adresi", cidr_values.get("Ag adresi") == "192.168.1.0", cidr)
+    check("CIDR: yayin adresi", cidr_values.get("Yayin adresi") == "192.168.1.255", cidr)
+    check("CIDR: kullanilabilir adres", cidr_values.get("Kullanilabilir adres") == "254", cidr)
+    check("CIDR: icinde mi", cidr_values.get("192.168.1.5 bu agda mi") == "evet", cidr)
+    check("IP: gecersiz adres", netcalc.calculate("999.1.1.1")["tur"] == "hata")
+
+    encoded = codec.encode("Merhaba", "base64")["sonuc"]
+    check("Kod cozucu: base64", codec.decode(encoded, "base64")["sonuc"] == "Merhaba", encoded)
+    check("Kod cozucu: hex",
+          codec.decode(codec.encode("Merhaba", "hex")["sonuc"], "hex")["sonuc"] == "Merhaba")
+    check("Kod cozucu: rot13",
+          codec.decode(codec.encode("Merhaba", "rot13")["sonuc"], "rot13")["sonuc"] == "Merhaba")
+    check("Kod cozucu: url",
+          codec.decode(codec.encode("Merhaba dunya", "url")["sonuc"], "url")["sonuc"] == "Merhaba dunya")
+    detected = codec.detect("TWVyaGFiYQ==")
+    check("Kod cozucu: tespit",
+          any(item["tur"] == "base64" and item["sonuc"] == "Merhaba" for item in detected), detected)
+    check("Kod cozucu: gecersiz cozme", codec.decode("!!!!", "hex")["hata"] != "")
+
+    stamp_rows = dict(timeutil.convert("1700000000")["satirlar"])
+    check("Zaman damgasi: unix -> UTC", stamp_rows.get("UTC") == "2023-11-14 22:13:20", stamp_rows)
+    check("Zaman damgasi: ISO", stamp_rows.get("ISO 8601", "").startswith("2023-11-14T22:13:20"),
+          stamp_rows)
+    check("Zaman damgasi: milisaniye",
+          dict(timeutil.convert("1700000000000")["satirlar"]).get("Unix saniye") == "1700000000")
+    check("Zaman damgasi: gecersiz", timeutil.convert("anlamsiz")["hata"] != "")
+
+    # --- DoH ayristirma (ag olmadan) -----------------------------------
+    parsed = doh._parse(
+        {"Status": 0, "Answer": [{"name": "ornek.com", "type": 1, "TTL": 300, "data": "1.2.3.4"}]},
+        "Cloudflare", "ornek.com", "A")
+    check("DoH: NOERROR ayristirma",
+          parsed["ad_kodu"] == "NOERROR" and parsed["cevaplar"][0]["veri"] == "1.2.3.4", parsed)
+    parsed_nx = doh._parse({"Status": 3}, "Google", "olmayan.com", "A")
+    check("DoH: NXDOMAIN ayristirma",
+          parsed_nx["ad_kodu"] == "NXDOMAIN" and not parsed_nx["cevaplar"], parsed_nx)
+    check("DoH: ters ad", doh.reverse_pointer("8.8.8.8") == "8.8.8.8.in-addr.arpa")
+    check("DoH: gecersiz IP", doh.reverse_pointer("999.1.1.1") == "")
+
+    # --- vaka veritabani: not / gecmis / istatistik / yedek / xlsx ------
+    import tempfile
+    import zipfile
+
+    from wanta_osint.core.export import write_xlsx
+    from wanta_osint.core.findings import Finding, Result
+    from wanta_osint.core.store import Store
+
+    store_path = os.path.join(tempfile.gettempdir(),
+                              "wanta_store_test_{}.sqlite3".format(os.getpid()))
+    backup_path = os.path.join(tempfile.gettempdir(),
+                               "wanta_yedek_test_{}.sqlite3".format(os.getpid()))
+    xlsx_path = os.path.join(tempfile.gettempdir(), "wanta_test_{}.xlsx".format(os.getpid()))
+    for path in (store_path, store_path + ".geri-yukleme-oncesi", backup_path, xlsx_path):
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+    store = Store(path=store_path)
+    case_id = store.create_case("Test vakasi")
+    store_result = Result(module="otx", target="ornek.com")
+    store_result.add(Finding(module="otx", title="OTX: pulse", value="3", severity="high"))
+    store_result.add_query("Sorgu", "ornek.com")
+    store_result.finish()
+    store.save_result(case_id, store_result)
+    finding_id = store.load_case(case_id)["findings"][0]["id"]
+    store.set_note(finding_id, "not metni")
+    check("Vaka: not kaydedildi", store.get_note(finding_id) == "not metni")
+    check("Vaka: not listesi", len(store.notes()) == 1)
+    history_rows = store.history()
+    check("Vaka: tarama gecmisi",
+          len(history_rows) == 1 and history_rows[0]["bulgu_sayisi"] == 1, history_rows)
+    stats = store.stats()
+    check("Vaka: istatistik",
+          stats["vaka"] == 1 and stats["tarama"] == 1 and stats["bulgu"] == 2 and stats["not"] == 1,
+          stats)
+    store.backup(backup_path)
+    store.delete_case(case_id)
+    check("Vaka: silindi", len(store.list_cases()) == 0)
+    store.restore(backup_path)
+    check("Vaka: geri yuklendi", len(store.list_cases()) == 1)
+    write_xlsx(xlsx_path, [store_result])
+    with zipfile.ZipFile(xlsx_path) as archive:
+        parts = archive.namelist()
+    check("XLSX: parcalar",
+          "xl/worksheets/sheet1.xml" in parts and "[Content_Types].xml" in parts, parts)
 
     # --- Android giris noktasi -----------------------------------------
     import py_compile
@@ -384,6 +526,9 @@ def live():
         if dnsbl_result.meta.get("guvenilir") is False:
             print("      (DNS cozucu NXDOMAIN ele gecirme tespit edildi; sorgulama dogru sekilde atlandi)")
             sys.stdout.flush()
+        if dnsbl_result.meta.get("yontem") == "doh":
+            print("      (Sorgular DNS over HTTPS ile yapildi)")
+            sys.stdout.flush()
     run("Common Crawl (example.com)", lambda: commoncrawl.run(http, "example.com"))
     run("Pasif subdomain (example.com)", lambda: subdomains.run(http, "example.com", resolve=False))
     run("Telegram (telegram)", lambda: telegram.run(http, "telegram"))
@@ -401,6 +546,41 @@ def live():
         lambda: social.run(http, "tiktok", platforms=["TikTok"]))
     run("Instagram (instagram) - tarayici",
         lambda: social.run(http, "instagram", platforms=["Instagram"]))
+    run("YouTube (google) - tarayici",
+        lambda: social.run(http, "google", platforms=["youtube"]))
+    run("X / Twitter (google) - tarayici",
+        lambda: social.run(http, "google", platforms=["x"]))
+
+    # --- v1.4.0 kaynaklari ---------------------------------------------
+    from wanta_osint.modules import (asnlookup, bgp, certspotter, dohdns, dorkbrowser, feodo,
+                                     isc, otx, pdns, peeringdb, shot, subcenter, urlscan)
+    run("OTX (8.8.8.8)", lambda: otx.run(http, "8.8.8.8"))
+    run("OTX (example.com)", lambda: otx.run(http, "example.com"))
+    run("Feodo Tracker (8.8.8.8)", lambda: feodo.run(http, "8.8.8.8"))
+    run("SANS ISC (8.8.8.8)", lambda: isc.run(http, "8.8.8.8"))
+    run("RIPEstat (8.8.8.8)", lambda: bgp.run(http, "8.8.8.8"))
+    run("RIPEstat (AS15169)", lambda: bgp.run(http, "AS15169"))
+    run("PeeringDB (AS15169)", lambda: peeringdb.run(http, "AS15169"))
+    run("ASN lookup (8.8.8.8)", lambda: asnlookup.run(http, "8.8.8.8"))
+    run("Pasif DNS (example.com)", lambda: pdns.run(http, "example.com"))
+    run("CertSpotter (example.com)", lambda: certspotter.run(http, "example.com"))
+    run("subdomain.center (example.com)", lambda: subcenter.run(http, "example.com"))
+    run("urlscan.io (example.com)", lambda: urlscan.run(http, "example.com"))
+    run("DoH DNS (example.com)", lambda: dohdns.run(http, "example.com"))
+    nxdomain = run("DoH DNS (olmayan alan adi)",
+                   lambda: dohdns.run(http, "zzz-olmayan-alan-98765.com"))
+    if nxdomain is not None:
+        check("DoH DNS: NXDOMAIN raporlandi",
+              any("NXDOMAIN" in str(item.title) for item in nxdomain.real_findings()))
+    doh_dnsbl = run("DNSBL DoH (8.8.8.8)", lambda: dnsbl.run(http, "8.8.8.8", use_doh=True))
+    if doh_dnsbl is not None:
+        listed = [item for item in doh_dnsbl.real_findings()
+                  if str(item.title).startswith("Kara listede:")]
+        check("DNSBL DoH yanlis pozitif uretmiyor", not listed,
+              [item.value for item in listed])
+    run("Dork tarayici (github.com) - tarayici",
+        lambda: dorkbrowser.run(http, "github.com", max_dorks=1))
+    run("Ekran goruntusu (example.com)", lambda: shot.run(http, "example.com"))
 
 
 def main():

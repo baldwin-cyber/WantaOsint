@@ -1,11 +1,15 @@
 """DNSBL / URIBL itibar sorgulari: IP ve alan adinin spam / kotu niyetli listelerde olup olmadigi.
 
-Sorgular dogrudan DNS uzerinden yapilir; ucretsiz ve anahtarsizdir.
+Sorgular iki yoldan yapilabilir:
+
+  * yerel DNS cozucu (varsayilan)
+  * DNS over HTTPS - Cloudflare / Google (asagidaki durumlarda zorunlu)
 
 DOGRULUK KURALLARI (yanlis pozitif uretmemek icin):
   1. Bir liste cevabi yalnizca 127.0.0.0/8 araligindaysa gecerlidir. Yerel
      cozucu bulunamayan adlari baska bir IP'ye yonlendiriyorsa (NXDOMAIN
-     ele gecirme) bu cevap "listede" sayilmaz.
+     ele gecirme) bu cevap "listede" sayilmaz; bu durumda sorgular DoH ile
+     yapilir.
   2. Her liste icin once KONTROL sorgusu yapilir: 127.0.0.1 (temiz) listede
      cikmamali, 127.0.0.2 (listeli) listede cikmalidir. Kontrol basarisiz
      olursa o listeden sonuc RAPORLANMAZ.
@@ -18,9 +22,9 @@ from __future__ import annotations
 import concurrent.futures
 import ipaddress
 import socket
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..core import dnsutil
+from ..core import dnsutil, doh
 from ..core.findings import Finding, Result
 
 try:
@@ -49,6 +53,8 @@ DOMAIN_ZONES: List[Tuple[str, str, str]] = [
 
 CLEAN_CONTROL = "1.0.0.127"   # 127.0.0.1 - hicbir listede olmamali
 LISTED_CONTROL = "2.0.0.127"  # 127.0.0.2 - her IP listesinde olmali
+CLEAN_ADDRESS = "127.0.0.1"
+LISTED_ADDRESS = "127.0.0.2"
 
 
 def _reverse(ip: str) -> str:
@@ -64,7 +70,9 @@ def _reverse(ip: str) -> str:
 
 
 def _lookup(name: str, timeout: float = 4.0) -> Tuple[str, List[str]]:
-    """Doner: (durum, cevaplar). Durum: temiz | listede | engellendi | gecersiz | hata"""
+    """Yerel DNS ile sorgu. Doner: (durum, cevaplar).
+    Durum: temiz | listede | engellendi | gecersiz | hata
+    """
     answers: List[str] = []
     if HAVE_DNS:
         try:
@@ -102,73 +110,24 @@ def _lookup(name: str, timeout: float = 4.0) -> Tuple[str, List[str]]:
     return "listede", codes
 
 
-def run(http, target: str, progress=None) -> Result:
-    result = Result(module="dnsbl", target=target)
-    target = (target or "").strip().lower()
-    target = target.replace("https://", "").replace("http://", "").split("/")[0]
-    if not target:
-        result.error("hedef bos")
-        return result.finish()
+def _doh_lookup(http, name: str) -> Tuple[str, List[str]]:
+    """DoH ile sorgu. Ayni durum sozlugunu dondurur."""
+    payload = doh.query(http, name, "A")
+    if payload.get("hata"):
+        return "hata", []
+    values = [item.get("veri", "") for item in payload.get("cevaplar", [])]
+    codes = [value for value in values if value.startswith("127.")]
+    if not codes:
+        if payload.get("durum") in (0, 3) and not values:
+            return "temiz", []
+        return "hata", values
+    for value in codes:
+        if value.startswith("127.255.255.") or value == "127.0.0.1":
+            return "engellendi", codes
+    return "listede", codes
 
-    if dnsutil.resolver_hijacks():
-        result.error(
-            "Yerel DNS cozucu var olmayan adlari cozuyor (NXDOMAIN ele gecirme). "
-            "Bu durumda DNSBL sorgulari sahte sonuc uretir; sorgulama yapilmadi.")
-        result.add(
-            Finding(
-                module="dnsbl",
-                title="DNSBL sorgulanamadi",
-                value=target,
-                severity="info",
-                confidence="high",
-                detail="Agdaki DNS cozucu bulunamayan adresleri bir IP'ye yonlendiriyor. "
-                       "Guvenilir sonuc alinamayacagi icin listeler sorgulanmadi. "
-                       "Farkli bir DNS sunucusu (1.1.1.1 / 9.9.9.9) kullanarak "
-                       "tekrar deneyebilirsiniz.",
-                kind="info",
-            )
-        )
-        result.meta = {"hedef": target, "guvenilir": False}
-        result.finish()
-        return result
 
-    is_ip = False
-    try:
-        ipaddress.ip_address(target)
-        is_ip = True
-    except Exception:
-        is_ip = False
-
-    if is_ip:
-        prefix = _reverse(target)
-        if not prefix:
-            result.error("IP adresi cevrilemedi")
-            return result.finish()
-        zones = IP_ZONES
-        query_name = lambda zone: "{}.{}".format(prefix, zone)
-    else:
-        zones = DOMAIN_ZONES
-        query_name = lambda zone: "{}.{}".format(target, zone)
-
-    tasks = []
-    for zone, label, severity in zones:
-        tasks.append((zone, label, severity, "hedef", query_name(zone)))
-        tasks.append((zone, label, severity, "temiz", "{}.{}".format(CLEAN_CONTROL, zone)))
-        if is_ip:
-            tasks.append((zone, label, severity, "listeli", "{}.{}".format(LISTED_CONTROL, zone)))
-
-    def work(task):
-        zone, label, severity, kind, name = task
-        status, answers = _lookup(name)
-        return zone, label, severity, kind, status, answers
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(tasks))) as pool:
-        outcomes = list(pool.map(work, tasks))
-
-    by_zone = {}
-    for zone, label, severity, kind, status, answers in outcomes:
-        by_zone.setdefault(zone, {"label": label, "severity": severity})[kind] = (status, answers)
-
+def _report(result: Result, target: str, is_ip: bool, by_zone: Dict[str, Any], mode: str) -> Result:
     listed = []
     blocked = []
     failed = []
@@ -204,10 +163,10 @@ def run(http, target: str, progress=None) -> Result:
                 value=", ".join(label for label, _zone, _sev, _answers in listed),
                 severity="high" if any(item[2] == "high" for item in listed) else "medium",
                 confidence="high",
-                detail="Listelenen: {} | Donen kodlar: {}".format(
+                detail="Listelenen: {} | Donen kodlar: {} | Sorgu yolu: {}".format(
                     ", ".join("{} ({})".format(label, zone) for label, zone, _s, _a in listed),
                     ", ".join(sorted({answer for _l, _z, _s, answers in listed
-                                      for answer in answers}))[:200]),
+                                      for answer in answers}))[:200], mode),
                 extra={"listeler": [label for label, _z, _s, _a in listed]},
             )
         )
@@ -219,7 +178,7 @@ def run(http, target: str, progress=None) -> Result:
                 value="{} liste denetlendi".format(len(clean)),
                 severity="info",
                 confidence="high",
-                detail="Temiz: {}".format(", ".join(clean) or "-"),
+                detail="Temiz: {} | Sorgu yolu: {}".format(", ".join(clean) or "-", mode),
                 kind="info",
             )
         )
@@ -232,7 +191,7 @@ def run(http, target: str, progress=None) -> Result:
                 value=", ".join(label for label, _zone in blocked),
                 severity="info",
                 confidence="high",
-                detail="Bu listeler halka acik DNS cozuculerden gelen sorgulari kabul etmiyor; "
+                detail="Bu listeler halka acik cozuculerden gelen sorgulari kabul etmiyor; "
                        "sonuc bilinmiyor, 'listede degil' sayilmadi",
                 kind="info",
             )
@@ -246,10 +205,99 @@ def run(http, target: str, progress=None) -> Result:
     result.meta = {
         "hedef": target,
         "tur": "ip" if is_ip else "alan_adi",
+        "yontem": mode,
         "listede": [label for label, _z, _s, _a in listed],
         "temiz": clean,
         "engellendi": [label for label, _z in blocked],
         "guvenilmez": unreliable,
     }
-    result.finish()
-    return result
+    return result.finish()
+
+
+def run(http, target: str, progress=None, use_doh: bool = False) -> Result:
+    result = Result(module="dnsbl", target=target)
+    target = (target or "").strip().lower()
+    target = target.replace("https://", "").replace("http://", "").split("/")[0]
+    if not target:
+        result.error("hedef bos")
+        return result.finish()
+
+    is_ip = False
+    try:
+        ipaddress.ip_address(target)
+        is_ip = True
+    except Exception:
+        is_ip = False
+
+    hijacked = dnsutil.resolver_hijacks()
+    mode = "doh" if (use_doh or hijacked) else "yerel"
+    if mode == "doh" and http is None:
+        mode = "yerel"
+
+    if hijacked and mode == "yerel":
+        result.error(
+            "Yerel DNS cozucu var olmayan adlari cozuyor (NXDOMAIN ele gecirme) ve "
+            "HTTP istemcisi verilmedi; sorgulama yapilmadi.")
+        result.add(
+            Finding(
+                module="dnsbl",
+                title="DNSBL sorgulanamadi",
+                value=target,
+                severity="info",
+                confidence="high",
+                detail="Agdaki DNS cozucu bulunamayan adresleri bir IP'ye yonlendiriyor. "
+                       "Guvenilir sonuc alinamayacagi icin listeler sorgulanmadi.",
+                kind="info",
+            )
+        )
+        result.meta = {"hedef": target, "guvenilir": False, "yontem": "yok"}
+        return result.finish()
+
+    if mode == "doh":
+        result.add(
+            Finding(
+                module="dnsbl",
+                title="Sorgular DNS over HTTPS ile yapildi",
+                value=target,
+                severity="info",
+                confidence="high",
+                detail="Yerel cozucu bulunamayan adlari yonlendirdigi icin listeler "
+                       "Cloudflare / Google cozuculerine dogrudan soruldu",
+                kind="info",
+            )
+        )
+
+    if is_ip:
+        prefix = _reverse(target)
+        if not prefix:
+            result.error("IP adresi cevrilemedi")
+            return result.finish()
+        zones = IP_ZONES
+        query_name = lambda zone: "{}.{}".format(prefix, zone)
+    else:
+        zones = DOMAIN_ZONES
+        query_name = lambda zone: "{}.{}".format(target, zone)
+
+    tasks = []
+    for zone, label, severity in zones:
+        tasks.append((zone, label, severity, "hedef", query_name(zone)))
+        tasks.append((zone, label, severity, "temiz", "{}.{}".format(CLEAN_CONTROL, zone)))
+        if is_ip:
+            tasks.append((zone, label, severity, "listeli", "{}.{}".format(LISTED_CONTROL, zone)))
+
+    def work(task):
+        zone, label, severity, kind, name = task
+        if mode == "doh":
+            status, answers = _doh_lookup(http, name)
+        else:
+            status, answers = _lookup(name)
+        return zone, label, severity, kind, status, answers
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(tasks))) as pool:
+        outcomes = list(pool.map(work, tasks))
+
+    by_zone: Dict[str, Any] = {}
+    for zone, label, severity, kind, status, answers in outcomes:
+        by_zone.setdefault(zone, {"label": label, "severity": severity})[kind] = (status, answers)
+
+    return _report(result, target, is_ip, by_zone, mode)

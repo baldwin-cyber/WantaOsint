@@ -129,3 +129,71 @@ def open_url(url: str) -> bool:
         return bool(webbrowser.open(url))
     except Exception:
         return False
+
+
+def normalize_page_url(url: str) -> str:
+    """Adresi tarayiciya verilebilir bicime cevirir."""
+    value = (url or "").strip()
+    if not value:
+        return ""
+    if not value.startswith("http://") and not value.startswith("https://"):
+        value = "https://" + value
+    return value
+
+
+def screenshot(url: str, path: str, width: int = 1280, height: int = 900,
+               timeout: int = 120, budget_ms: int = 15000) -> str:
+    """Sayfanin ekran goruntusunu PNG olarak kaydeder; dosya yolunu dondurur."""
+    chrome = find_chrome()
+    if not chrome:
+        raise BrowserError("Google Chrome bulunamadi (Program Files ve LOCALAPPDATA kontrol edildi)")
+    target = normalize_page_url(url)
+    if not target:
+        raise BrowserError("adres bos")
+    output = os.path.abspath(path)
+    directory = os.path.dirname(output)
+    if directory:
+        try:
+            os.makedirs(directory, exist_ok=True)
+        except Exception:
+            pass
+    if os.path.exists(output):
+        try:
+            os.remove(output)
+        except Exception:
+            pass
+    command = [
+        chrome,
+        "--headless=new",
+        "--disable-gpu",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-blink-features=AutomationControlled",
+        "--hide-scrollbars",
+        "--user-data-dir=" + profile_dir(),
+        "--user-agent=" + USER_AGENT,
+        "--window-size={},{}".format(int(width), int(height)),
+        "--virtual-time-budget=" + str(int(budget_ms)),
+        "--screenshot=" + output,
+        target,
+    ]
+    extra = {}
+    if platform.system().lower() == "windows":
+        extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=int(timeout),
+            **extra
+        )
+    except subprocess.TimeoutExpired:
+        raise BrowserError("Tarayici {} saniyede yanit vermedi".format(int(timeout)))
+    except Exception as exc:
+        raise BrowserError("Tarayici calistirilamadi: {}".format(exc))
+    if not os.path.isfile(output) or os.path.getsize(output) <= 0:
+        raise BrowserError("Ekran goruntusu olusmadi (engel veya zaman asimi olabilir)")
+    return output

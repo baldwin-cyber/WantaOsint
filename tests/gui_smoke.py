@@ -1,4 +1,4 @@
-"""GUI dogrulama: 14 sekme olusur, modul hattini dener, ekrani kapatir.
+"""GUI dogrulama: sade arayuz kurulur, tarama hatti denenir, ekran kapatilir.
 
 Calistirma:  python tests/gui_smoke.py
 """
@@ -15,49 +15,75 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from wanta_osint.gui.main_window import App  # noqa: E402
 
 EXPECTED = [
-    "usernames", "email", "domain", "ip", "phone", "media", "files",
-    "dorks", "search", "archive", "github", "leaks", "report", "settings",
+    "target", "usernames", "email", "phone", "domain", "ip",
+    "mailtrace", "search", "media", "report", "settings",
 ]
+PASSIVE = ("report", "settings")
+
+SAMPLE_HEADERS = """Received: from mail.sender.example (mail.sender.example. [203.0.113.10])
+        by mx.google.com with ESMTPS id abc123
+        for <test@example.com>; Mon, 1 Jan 2024 10:00:00 +0000
+From: Someone <someone@sender.example>
+Subject: Test
+Message-ID: <abc@sender.example>
+Authentication-Results: mx.google.com; spf=pass; dkim=pass
+"""
 
 
 def main() -> int:
+    problems = []
     root = tk.Tk()
     app = App(root)
     root.update()
 
-    problems = []
     for key in EXPECTED:
         panel = app.panels.get(key)
         if panel is None:
             problems.append("sekme eksik: {}".format(key))
-        elif panel.tree is None:
-            problems.append("tablo eksik: {}".format(key))
+        elif key in PASSIVE and panel.tree is not None:
+            problems.append("pasif sekmede tablo olmamali: {}".format(key))
+        elif key not in PASSIVE and panel.tree is None:
+            problems.append("tabloda sonuc alani eksik: {}".format(key))
 
-    # dork modulunu uzerinden tam bir tarama hatti dene (ag gerektirmez)
-    panel = app.panels["dorks"]
-    panel.vars["target"].set("example.com")
+    if app.active_key() != "target":
+        problems.append("varsayilan sekme 'target' olmali")
+
+    # ag gerektirmeyen tam tarama hatti: e-posta baslik izi
+    panel = app.panels["mailtrace"]
+    app.show_tab("mailtrace")
+    panel.vars["target"].set(SAMPLE_HEADERS)
     result = app.dispatch(panel)
-    if not result.findings:
-        problems.append("dork modulunden bulgu gelmedi")
     app.finish_tool(panel, result)
+    root.update()
     if panel.tree.row_count() == 0:
-        problems.append("sonuc tablosu doldurulmadi")
+        problems.append("baslik izi sonuc tablosunu doldurmadi")
+    if result.meta.get("kaynak_ip") != "203.0.113.10":
+        problems.append("baslik izi kaynak IP bulunamadi")
 
-    # rapor sekmesi bos rapor uyarisi vermemeli (modal kutu acmamali)
-    report = app.panels["report"]
-    if not report.tree:
-        problems.append("rapor sekmesi eksik")
+    # canli filtre
+    app.filter_var.set("spf")
+    root.update()
+    filtered = panel.tree.row_count()
+    total = panel.tree.total_count()
+    if filtered == 0 or filtered >= total:
+        problems.append("canli filtre calismiyor ({} / {})".format(filtered, total))
+    app.filter_var.set("")
+    root.update()
+    if panel.tree.row_count() != total:
+        problems.append("filtre temizleme calismiyor")
 
     root.update()
     root.after(300, root.destroy)
     root.mainloop()
 
     if problems:
-        print("GUI SORUNLARI: {}".format(problems))
+        print("GUI SORUNLARI:")
+        for item in problems:
+            print("  -", item)
         code = 1
     else:
-        print("GUI OK: {} sekme, {} dork bulgusu, rapor paneli hazir".format(
-            len(EXPECTED), len(result.findings)))
+        print("GUI OK: {} sekme, {} baslik izi bulgusu, filtre {}/{}".format(
+            len(EXPECTED), len(result.real_findings()), filtered, total))
         code = 0
     sys.stdout.flush()
     os._exit(code)

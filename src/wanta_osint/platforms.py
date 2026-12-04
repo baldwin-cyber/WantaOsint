@@ -53,8 +53,8 @@ PLATFORMS: List[Platform] = [
     # --- Sosyal medya ------------------------------------------------------
     Platform("Reddit", "https://www.reddit.com/user/{u}/about.json", check="json", json_path="data.name", tags=["social"]),
     Platform("Keybase", "https://keybase.io/{u}/keybase.json", check="json", json_path="user.keybase", tags=["social"]),
-    Platform("TikTok", "https://www.tiktok.com/@{u}", check="deny",
-             deny=["Couldn't find this account", "couldn't find this account", "page not available"], tags=["social"]),
+    Platform("TikTok", "https://www.tiktok.com/@{u}", blocked=True, tags=["social"],
+             note="TikTok tum isteklere WAF engel sayfasi donuyor; hesap varligi otomatik dogrulanamaz, tarayicida kontrol edin"),
     Platform("YouTube", "https://www.youtube.com/@{u}", check="deny",
              deny=["404 Not Found", "This page isn't available", "does not exist"], tags=["social"]),
     Platform("Telegram", "https://t.me/{u}", check="allow",

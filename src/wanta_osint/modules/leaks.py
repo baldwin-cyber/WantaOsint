@@ -1,4 +1,9 @@
-"""Sizinti arama modulu: paste siteleri, HIBP parola API'si, veri sayaclari."""
+"""Sizinti arama modulu.
+
+Kural: "site:pastebin.com'da ara" bir bulgu DEGILDIR. Bu modul arama motorlarinda
+gercekten arama yapar ve yalnizca hedefin sonuc metninde gectigi sayfalari yazar.
+Parola kontrolu HIBP Pwned Passwords aralik API'si ile yapilir (anahtarsiz).
+"""
 
 from __future__ import annotations
 
@@ -7,6 +12,8 @@ from typing import List
 
 from ..core.findings import Finding, Result
 from ..core.net import Http
+from ..core.utils import mentions_text
+from .search import search_all
 
 PASTE_SITES = [
     ("Pastebin", "site:pastebin.com"),
@@ -15,25 +22,12 @@ PASTE_SITES = [
     ("Rentry", "site:rentry.io"),
     ("ControlC", "site:controlc.com"),
     ("Paste.ee", "site:paste.ee"),
-    ("DPaste", "site:dpaste.org"),
-    ("PrivateBin", "site:privatebin.net"),
     ("GitHub Gist", "site:gist.github.com"),
-    ("Bitbucket", "site:bitbucket.org"),
-]
-
-BREACH_SITES = [
-    ("Have I Been Pwned", "https://haveibeenpwned.com/"),
-    ("LeakCheck", "https://leakcheck.io/"),
-    ("DeHashed", "https://www.dehashed.com/"),
-    ("Intelligence X", "https://intelx.io/"),
-    ("Hunter.io", "https://hunter.io/"),
-    ("EmailRep", "https://emailrep.io/"),
-    ("Gravatar", "https://gravatar.com/"),
 ]
 
 
 def check_password(http: Http, password: str) -> dict:
-    """HIBP Pwned Passwords aralık API'si ile parola sizinti kontrolu (ucretsiz)."""
+    """HIBP Pwned Passwords aralik API'si ile parola sizinti kontrolu (ucretsiz)."""
     if not password:
         return {}
     digest = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
@@ -41,55 +35,66 @@ def check_password(http: Http, password: str) -> dict:
     response = http.get("https://api.pwnedpasswords.com/range/{}".format(prefix))
     if not response.ok:
         return {"error": "HTTP {}".format(response.status)}
-    count = 0
-    found = False
     for line in response.text.splitlines():
         piece = line.strip().split(":")
         if len(piece) != 2:
             continue
         if piece[0].upper() == suffix:
-            found = True
             try:
                 count = int(piece[1])
             except ValueError:
                 count = 0
-            break
-    return {"found": found, "count": count, "prefix": prefix, "suffix": suffix}
+            return {"found": True, "count": count, "prefix": prefix}
+    return {"found": False, "count": 0, "prefix": prefix}
 
 
-def run(http: Http, target: str, password: str = "") -> Result:
+def run(http: Http, target: str, password: str = "", search_enabled: bool = True,
+        progress=None) -> Result:
     result = Result(module="leaks", target=target)
     target = (target or "").strip()
     if not target and not password:
         result.error("hedef bos")
         return result.finish()
 
+    queries: List[tuple] = []
     if target:
+        queries.append(("Genel", '"{0}"'.format(target)))
         for name, site in PASTE_SITES:
-            query = '"{0}" {1}'.format(target, site)
-            result.add(
-                Finding(
-                    module="leaks",
-                    title="Paste arama: {}".format(name),
-                    value=query,
-                    url="https://www.google.com/search?q=" + query.replace(" ", "+").replace('"', "%22"),
-                    severity="medium",
-                    confidence="medium",
-                    detail="Herkese acik yapistirma depolarinda arama sorgusu",
+            queries.append((name, '"{0}" {1}'.format(target, site)))
+    result.meta = {"hedef": target, "sorgular": [query for _label, query in queries]}
+
+    if target and search_enabled:
+        if progress:
+            try:
+                progress("Sizinti araniyor ({} sorgu, paralel)".format(len(queries)))
+            except Exception:
+                pass
+        batches = http.map(queries, lambda item: search_all(http, item[1], ["DuckDuckGo", "Bing"], 10))
+        seen = set()
+        for (label, _query), rows in zip(queries, batches):
+            if isinstance(rows, Exception):
+                result.error("arama hatasi ({}): {}".format(label, rows))
+                continue
+            for row in rows:
+                blob = "{} {} {}".format(row.get("title", ""), row.get("snippet", ""), row.get("url", ""))
+                if not mentions_text(blob, target):
+                    continue
+                url = row.get("url") or ""
+                if not url or url in seen:
+                    continue
+                seen.add(url)
+                result.add(
+                    Finding(
+                        module="leaks",
+                        title="Hedefin gectigi sayfa ({})".format(label),
+                        value=(row.get("title") or url)[:200],
+                        url=url,
+                        severity="medium",
+                        confidence="high",
+                        detail="Hedef sayfa metninde dogrulandi | Motor: {}".format(row.get("engine", "?")),
+                    )
                 )
-            )
-        for name, url in BREACH_SITES:
-            result.add(
-                Finding(
-                    module="leaks",
-                    title="Veri sayaci: {}".format(name),
-                    value=url,
-                    url=url,
-                    severity="info",
-                    confidence="medium",
-                    detail="Sifre sizintisi kontrolu icin manuel dogrulama",
-                )
-            )
+        result.meta["dogrulanmis_sayfa"] = len(seen)
 
     if password:
         outcome = check_password(http, password)
@@ -113,11 +118,12 @@ def run(http: Http, target: str, password: str = "") -> Result:
                     title="Parola bilinen ihlallerde bulunamadi",
                     value="Pwned Passwords",
                     severity="info",
-                    confidence="medium",
+                    confidence="high",
                     detail="Parola yalnizca SHA1 oneki ile sorgulandi, tam parola gonderilmedi",
+                    kind="info",
                 )
             )
 
-    result.meta = {"hedef": target, "parola_kontrol_edildi": bool(password)}
+    result.meta["parola_kontrol_edildi"] = bool(password)
     result.finish()
     return result

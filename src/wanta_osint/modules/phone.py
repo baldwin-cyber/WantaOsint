@@ -1,4 +1,10 @@
-"""Telefon numarasi istihbarati: bicim, ulke, operator, kesif sorgulari."""
+"""Telefon numarasi istihbarati.
+
+Kural: sorgu uretmek bulgu DEGILDIR. Bu modul:
+  - numaranin bicimini ve onek bilgisini dogrular (bilgi),
+  - arama motorlarinda numarayi GERCEKTEN arar,
+  - yalnizca sonuc metninde numaranin gectigi sayfalari bulgu olarak yazar.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +13,8 @@ from typing import List, Optional
 
 from ..core.data import COUNTRY_CODES, PHONE_PREFIXES, TURK_OPERATORS
 from ..core.findings import Finding, Result
+from ..core.utils import mentions_number
+from .search import search_all
 
 DIGITS = re.compile(r"[^0-9]+")
 
@@ -47,108 +55,97 @@ def normalize_number(value: str, default_cc: str = "") -> dict:
         info["country"] = COUNTRY_CODES.get(default_cc.lstrip("+").upper(), "")
     info["national"] = digits[len(info["country_code"]):] if info["country_code"] else digits
     info["valid"] = 7 <= len(info["national"]) <= 12 and bool(info["country_code"])
-    operator = ""
     for prefix, name in TURK_OPERATORS.items():
         if info["national"].startswith(prefix):
-            operator = name
+            info["operator"] = name
             break
-    if operator:
-        info["operator"] = operator
     return info
 
 
 def build_queries(number: str, name: str = "") -> List[tuple]:
+    """Arama sorgulari uretir. Bunlar bulgu degil, yalnizca aramak icin kullanilir."""
     queries = [
-        ("Genel arama", '"{0}"'.format(number)),
-        ("Siber kayitlar", '"{0}" (site:haveibeenpwned.com OR site:leakcheck OR site:dehashed OR site:spylog OR site:numverify)'.format(number)),
-        ("Sosyal medya", '"{0}" (site:facebook.com OR site:instagram.com OR site:linkedin.com OR site:twitter.com)'.format(number)),
-        ("Ilan / iletisim", '"{0}" (iletisim OR telefon OR adres OR "tel:" OR "telefon")'.format(number)),
-        ("Belge", '"{0}" (filetype:pdf OR filetype:doc OR filetype:xls OR filetype:vcf)'.format(number)),
+        ("Genel", '"{0}"'.format(number)),
+        ("Sosyal medya", '"{0}" (site:facebook.com OR site:instagram.com OR site:linkedin.com OR site:x.com)'.format(number)),
+        ("Ilan / iletisim", '"{0}" (iletisim OR telefon OR adres OR whatsapp)'.format(number)),
         ("Sizinti", '"{0}" (site:pastebin.com OR site:hastebin.com OR site:rentry.io OR site:ghostbin.com)'.format(number)),
+        ("Belge", '"{0}" (filetype:pdf OR filetype:doc OR filetype:xls OR filetype:vcf)'.format(number)),
     ]
     if name:
-        queries.append(
-            ("Isim ile eslesme", '"{0}" "{1}"'.format(number, name))
-        )
+        queries.append(("Isim ile eslesme", '"{0}" "{1}"'.format(number, name)))
     return queries
 
 
-def run(http, number: str, name: str = "", default_cc: str = "") -> Result:
+def run(http, number: str, name: str = "", default_cc: str = "",
+        search_enabled: bool = True, progress=None) -> Result:
     result = Result(module="phone", target=number)
     info = normalize_number(number, default_cc)
     if not info["digits"]:
         result.error("telefon numarasi bos")
         return result.finish()
 
-    formatted = info["digits"]
-    e164 = "+{}{}".format(info["country_code"], info["national"]) if info["country_code"] else formatted
+    digits = info["digits"]
+    if digits.startswith("00"):
+        digits = digits[2:]
+    e164 = "+{}{}".format(info["country_code"], info["national"]) if info["country_code"] else digits
+
     result.add(
         Finding(
             module="phone",
-            title="Numara analizi",
+            title="Numara bicimi",
             value=e164,
             severity="info" if info["valid"] else "medium",
             confidence="high",
-            detail="Ulke kodu: +{} ({}) | Ulke: {} | Operator tahmini: {} | Gecerli bicim: {}".format(
-                info["country_code"] or "?", info["country_code"] or "?",
-                info["country"] or "bilinmiyor", info["operator"] or "bilinmiyor",
-                "evet" if info["valid"] else "supheli"),
+            detail="Ulke kodu: +{} ({}) | Operator oneki: {} | Bicim gecerli: {}".format(
+                info["country_code"] or "?", info["country"] or "bilinmiyor",
+                info["operator"] or "bilinmiyor", "evet" if info["valid"] else "hayir"),
             extra=info,
+            kind="info",
         )
     )
-    if info["country_code"] == "90" and not info["operator"]:
-        result.add(
-            Finding(
-                module="phone",
-                title="Operator onayi bulunamadi",
-                value=info["national"][:4] + "****",
-                severity="info",
-                confidence="low",
-                detail="Turk Telekom / Turkcell / Vodafone onekleri 050-055 araligindadir",
-            )
-        )
-    if info["country_code"] and not info["country"]:
-        result.add(
-            Finding(
-                module="phone",
-                title="Standart olmayan ulke kodu",
-                value="+{}".format(info["country_code"]),
-                severity="info",
-                confidence="low",
-            )
-        )
 
-    for label, query in build_queries(formatted, name):
-        result.add(
-            Finding(
-                module="phone",
-                title="Arama kesfi: {}".format(label),
-                value=query,
-                url="https://www.google.com/search?q=" + query.replace(" ", "+").replace('"', "%22"),
-                severity="info",
-                confidence="medium",
-                detail="Otomatik sorgulama icin dork",
-            )
-        )
+    queries = build_queries(digits, name)
+    result.meta = {
+        "numara": e164,
+        "ulke": info["country"],
+        "operator": info["operator"],
+        "sorgular": [query for _label, query in queries],
+    }
 
-    for label, url in (
-        ("WhatsApp", "https://wa.me/{}".format(formatted)),
-        ("Telegram", "https://t.me/+{}".format(formatted)),
-        ("numverify", "https://numverify.com/phone-validator?phone={}".format(e164)),
-        ("Instagram", "https://www.instagram.com/explore/search/keyword/?q={}".format(formatted)),
-    ):
-        result.add(
-            Finding(
-                module="phone",
-                title="{} baglantisi".format(label),
-                value=url,
-                url=url,
-                severity="info",
-                confidence="medium",
-                detail="Manuel dogrulama icin",
-            )
-        )
+    if not search_enabled:
+        return result.finish()
 
-    result.meta = {"numara": e164, "ulke": info["country"], "operator": info["operator"]}
+    if progress:
+        try:
+            progress("Telefon web'de araniyor ({} sorgu, paralel)".format(len(queries)))
+        except Exception:
+            pass
+    batches = http.map(queries, lambda item: search_all(http, item[1], ["DuckDuckGo", "Bing"], 12))
+    seen = set()
+    for (label, _query), rows in zip(queries, batches):
+        if isinstance(rows, Exception):
+            result.error("arama hatasi ({}): {}".format(label, rows))
+            continue
+        for row in rows:
+            blob = "{} {} {}".format(row.get("title", ""), row.get("snippet", ""), row.get("url", ""))
+            if not mentions_number(blob, digits):
+                continue
+            url = row.get("url") or ""
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            result.add(
+                Finding(
+                    module="phone",
+                    title="Numara gecen sayfa ({})".format(label),
+                    value=(row.get("title") or url)[:200],
+                    url=url,
+                    severity="low",
+                    confidence="high",
+                    detail="Numara sayfa metninde dogrulandi | Motor: {}".format(row.get("engine", "?")),
+                )
+            )
+
+    result.meta["dogrulanmis_sayfa"] = len(seen)
     result.finish()
     return result

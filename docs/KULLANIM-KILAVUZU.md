@@ -1,181 +1,192 @@
 # Wanta OSINT - Kullanim Kilavuzu
 
-Bu kilavuz, Wanta OSINT'in masaustu (Windows) uygulamasini ve Android surumunu
-nasil kullanacagini adim adim anlatir.
+Bu kilavuz, Wanta OSINT'in masaustu (Windows) uygulamasini adim adim anlatir.
 
 ---
 
 ## 1. Kurulum ve Calistirma
 
-**Windows:**
-1. Masaustundeki `WantaOsint.exe` dosyasina cift tiklayin.
-2. Uygulama acilir: ustte menu cubugu ve arac cubugu, solda kenar cubugu,
-   ortada 14 arac sekmesi, altta durum cubugu.
-3. Kurulum gerekmez - Python da gerekmez, tek dosyadır (26 MB).
+**Windows:** Masaustundeki WantaOsint.exe dosyasina cift tiklayin. Kurulum gerekmez,
+Python gerekmez, tek dosyadir.
 
-**Kaynak koddan calistirma:**
+**Kaynak koddan:**
 
-```
-pip install -r requirements.txt
-python launcher.py
-```
+    pip install -r requirements.txt
+    python launcher.py
 
-**Android:** `WantaOsint-1.1.0.apk` dosyasini telefona indirip "bilinmeyen kaynaklardan
-yükleme" iznini vererek kurun. INTERNET izni uygulamanin ilk acilista sorulur.
+**Android:** WantaOsint-1.2.0.apk dosyasini telefona indirip "bilinmeyen kaynaklardan
+yukleme" iznini vererek kurun.
 
 ---
 
-## 2. Sekmeler ve Ne Yapar
+## 2. Arayuz
 
-| Sekme | Islev | Ornek girdi |
+Sade tasarim: menu cubugu ve arac cubugu yoktur.
+
+- **Ust baslik:** uygulama adi, surum ve canli **Filtre** kutusu.
+- **Sol kenar cubugu:** Genis Tarama / Araclar / Yonetim gruplari. Bir araca tiklayinca
+  ilgili panel acilir ve kenar cubugunda vurgulanir.
+- **Orta alan:** hedef kutusu, secenekler, **Tara** dugmesi, sonuc tablosu ve detay paneli.
+- **Alt durum cubugu:** islem durumu, ilerleme ve toplam bulgu sayisi.
+- **Sag tik:** kaynagi tarayicida ac, deger / satir / JSON kopyala, basliga gore filtrele.
+
+Filtre kutusuna yazdiginiz her harf aktif panelin tablosunu aninda daraltir. Filtre
+yalnizca gorunumu etkiler; kaydedilen bulgular degismez.
+
+---
+
+## 3. Araclar
+
+| Arac | Islev | Ornek girdi |
 |---|---|---|
-| Kullanici Adi | 60+ platformda hesap arar | `torvalds` |
-| E-posta | MX/SPF/DMARC, Gravatar, disposable tespiti | `ornek@gmail.com` |
-| Alan Adi | WHOIS, DNS, TLS, parmak izi, subdomain, port | `example.com` |
-| IP Adresi | Konum, ISP/ASN, reverse DNS, proxy tespiti | `8.8.8.8` |
-| Telefon | Bicim, ulke kodu, operator, kesif sorgulari | `+905321234567` |
-| Gorsel / Medya | EXIF, GPS konumu, karmalar, PDF meta | ` foto.jpg` |
-| Dosya / Hash | MD5/SHA1/SHA256, VirusTotal, abuse.ch | `dosya.exe` |
-| Dork Uretici | 32 hazir dork sablonu x 3 arama motoru | `example.com` |
-| Arama | DuckDuckGo, Bing, Google News | `"acik kaynak" istihbarat` |
-| Web Arsivi | Wayback gecmisi, kategori analizi | `example.com` |
-| GitHub | Profil, depolar, gizli dosyalar, e-posta arama | `torvalds` |
-| Sizinti | Paste arama, veri sayaclari, parola kontrolu | `ornek@mail.com` |
-| Vaka / Rapor | Vaka olusturma, kaydetme, HTML/CSV/MD rapor | - |
-| Ayarlar | Proxy, zaman asimi, is parcacigi, API anahtarlari | - |
+| **Genis Tarama** | Hedef tipini otomatik secer, ilgili tum modulleri calistirir | kullaniciadi, e-posta, telefon, alan adi, IP |
+| **Kullanici Adi** | 80 platformda arar + bulunan hesaplarin derin profili | torvalds |
+| **E-posta** | Alan adi kayitlari, Gravatar, adresin gectigi sayfalar | ornek@gmail.com |
+| **Telefon** | Bicim / operator oneki + numaranin gectigi sayfalar | +905321234567 |
+| **Alan Adi** | WHOIS, DNS, TLS, parmak izi, subdomain, port | example.com |
+| **IP Adresi** | Konum, ISP/ASN, reverse DNS, proxy tespiti | 8.8.8.8 |
+| **E-posta Baslik Izi** | Gonderen sunucu IP'si ve rota | e-posta basligi metni |
+| **Web Aramasi** | DuckDuckGo, Bing, Google News | "acik kaynak" istihbarat |
+| **Gorsel / Dosya** | EXIF, GPS, karmalar, PDF meta | foto.jpg |
+| **Vaka / Rapor** | Vaka olusturma, kaydetme, HTML/CSV/MD rapor | - |
+| **Ayarlar** | Ag, API anahtarlari, tema, **kisayollar** | - |
 
 ---
 
-## 3. Temel Kullanim Akisi
+## 4. Genis Tarama
 
-1. Hedefi ilgili sekmenin ust kutusuna yazin (veya arac cubugundaki **Hizli hedef**
-   kutusuna yazip **Tara** deyin - hedef tipi otomatik secilir).
-2. Isterseniz secenekleri isaretleyin (orn. "Derin tarama", platform gruplari).
-3. Sag ustteki **Tara** butonuna basin (veya `F5`).
-4. Sonuclar tabloyu dolar; bir satira cift tiklayinca detay panelinde acilir.
-5. Sag tik menusunden satiri kopyalayabilir, kaynagi tarayicida acabilir veya
-   o basliga gore filtre uygulayabilirsiniz.
-6. Gerekirse **Vaka / Rapor** sekmesinden vaka olusturup **Sonuclari kaydet** deyin.
-7. **HTML / CSV / Markdown** butonlariyla (veya `Dosya > Rapor Olustur`) raporu disa aktarin.
+Tek kutuya hedefi yazin ve **Tara** deyin. Hedef tipine gore su plan calisir:
 
-### 3.1 Menu Cubugu
-
-| Menu | Icerik |
+| Hedef tipi | Calisan moduller |
 |---|---|
-| **Dosya** | Yeni vaka, vaka listesi, sonuclari vakaya kaydet, rapor olustur (HTML/CSV/MD), cikti klasorunu ac, cikis |
-| **Duzen** | Filtreye git, filtreyi temizle, tum/secili sonuclari kopyala, JSON kopyala, secili bulgu icin dork ac, ayarlar |
-| **Gorunum** | Kenar cubugu / sekme seridi / detay paneli ac-kapa, koyu-aydinlik tema, onceki-sonraki sekme, tam ekran |
-| **Araclar** | Bulundugun sekmeyi tara, kapsamli tarama, toplu tarama, modul sec ve tara, son islemler, API anahtarlarini test et, gunluk |
-| **Yardim** | Kullanim kilavuzu, surum bilgisi, GitHub deposu, hakkinda |
+| Kullanici adi | kullanici adi taramasi + derin profil, GitHub, web aramasi |
+| E-posta | e-posta, sizinti, web aramasi |
+| Telefon | telefon, web aramasi |
+| Alan adi | alan adi, web arsivi, web aramasi |
+| IP | IP, web aramasi |
 
-### 3.2 Kenar Cubugu ve Arama
+Ayni islemi **Toplu Tarama** dugmesiyle birden fazla hedef icin yapabilirsiniz
+(her satira bir hedef).
 
-Sol taraftaki kenar cubugu araclari kategoriler halinde listeler (Kimlik, Ag, Medya,
-Arama, Vaka). Ustteki arama kutusuna yazarak listeyi daraltabilirsiniz; bir araca
-tikladiginizda ilgili sekme acilir ve hedef kutusuna odaklanir.
+---
 
-### 3.3 Tarama Modlari
+## 5. Derin Profil: ne getirir, ne getiremez
 
-| Mod | Kisayol | Aciklama |
-|---|---|---|
-| Sekme taramasi | `F5` | Yalnizca acik olan sekmenin modulunu calistirir |
-| Kapsamli tarama | `Ctrl+Shift+S` | Tek hedef, hedef tipine gore coklu modul: e-posta -> email/leaks/search, IP -> ip/search, alan adi -> domain/dorks/archive/search, diger -> usernames/github/dorks/search |
-| Toplu tarama | `Ctrl+Shift+T` | Acikilan pencereye her satira bir hedef yazilir; secilen modul tum hedeflerde sirayla calisir ve sonuclar tek tabloda toplanir |
+Bulunan her hesap icin herkese acik profil verisi cekilir:
 
-### 3.4 Canli Filtre
+- gorunen ad, biyografi, konum, sirket, web sitesi
+- takipci / takip / gonderi sayilari, hesap olusturma tarihi, dogrulanmis rozet
+- kimlik baglantilari (Keybase kanitlari, Linktree, Lichess baglantilari)
+- profil metnindeki e-posta ve telefon (yalnizca dogrulanabilen bicimde)
+- bagli web sitesinin IP adresi, ISS/ASN ve barindirma bilgisi
 
-Arac cubugundaki **Filtre** kutusuna yazdiginiz her harf aktif sekmenin sonuc
-tablosunu aninda daraltir (`Ctrl+F` kutuya odaklanir, `Esc` temizler). Filtre yalnizca
-gorunumu etkiler; kaydedilen bulgular degismez.
+**Getiremez:**
 
-### 3.5 Klavye Kisayollari
+- **TikTok, Instagram, X (Twitter), Facebook** otomatik isteklere WAF engel sayfasi
+  doner. Bu platformlarda hesap varligi otomatik dogrulanamaz; uygulama
+  "erisim engellendi" der. Sahte "hesap bulundu" bilgisi uretilmez.
+- **Bir kisinin IP adresi sosyal medya kullanici adindan acik kaynaklarla elde
+  edilemez.** Uygulama bunu yapmaz ve yapmaya calismaz. Elde edilebilenler:
+  profilde bagli sitenin IP'si ve elinizdeki bir e-postanin baslik izi.
+
+---
+
+## 6. E-posta Baslik Izi (IP tespiti)
+
+Size gelen bir e-postayi acin, "Basliklari goster / Show original" secenegini bulun
+ve ham baslik metnini kopyalayip **E-posta Baslik Izi** panelindeki kutuya yapistirin.
+
+Cikarilanlar:
+
+- gonderen, alici, yanit adresi, mesaj kimligi, tarih
+- SPF / DKIM / DMARC dogrulama sonuclari
+- her gecis noktasi (from -> by) ve sunucu IP'leri
+- **muhtemel gonderen sunucu IP'si** (en alttaki Received basligindaki ilk genel IP)
+
+Uyari: bu adres gonderen sunucuya aittir; kisinin ev/baglanti IP'si olmak zorunda degildir.
+
+---
+
+## 7. Sonuc kurallari (sahte bulgu yok)
+
+Sonuc tablosunda ve raporda yalnizca **gercekten gozlemlenmis** veriler yer alir:
+
+1. Bir hesabin "bulundu" sayilmasi icin sayfa govdesinde kullanici adi gecmeli,
+   sayfada "bulunamadi" ifadesi olmamali ve baska sayfaya yonlendirilmemelidir.
+2. Bot korumasi (WAF) donen platformlar "erisim engellendi" olarak isaretlenir.
+3. Telefon ve e-posta yalnizca sayfa metninde gercekten gecen sayfalarda raporlanir.
+4. Uretilen arama sorgulari bulgu degildir; varsayilan olarak tabloda gosterilmez.
+   Gormek isterseniz **Ayarlar > Sorgu satirlarini tabloda goster** secenegini acin.
+5. Alan adi kayitlari (MX, SPF, DMARC, NS) adresin kendisi hakkinda degil
+   saglayicisi hakkinda bilgidir; bu yuzden "Alan adi:" onekiyle yazilir.
+
+---
+
+## 8. Klavye kisayollari
+
+Tam liste **Ayarlar** sekmesindedir. Kisayollar calisir ama arayuzde yer kaplamaz.
 
 | Kisayol | Islev |
 |---|---|
-| `Ctrl+N` | Yeni vaka |
-| `Ctrl+Shift+L` | Vaka listesi |
-| `Ctrl+S` | Sonuclari vakaya kaydet |
-| `Ctrl+F` / `Esc` | Filtreye git / filtreyi temizle |
-| `Ctrl+C` / `Ctrl+Shift+C` | Secili satiri / tum sonuclari kopyala |
-| `Ctrl+B` / `Ctrl+T` / `Ctrl+D` | Kenar cubugu / sekme seridi / detay paneli |
-| `Ctrl+PageUp` / `Ctrl+PageDown` | Onceki / sonraki sekme |
-| `F5` | Bulundugun sekmeyi tara |
-| `Ctrl+Shift+S` / `Ctrl+Shift+T` | Kapsamli / toplu tarama |
-| `Ctrl+,` | Ayarlar |
-| `Ctrl+L` | Gunluk |
-| `F1` | Kullanim kilavuzu |
-| `F11` | Tam ekran |
-
-### 3.6 Tema
-
-`Gorunum > Tema` altindan **Koyu** ve **Aydinlik** tema arasinda gecis yapilir. Secim
-`settings.json` dosyasina kaydedilir ve uygulama yeniden acildiginda korunur.
+| F5 | Bulundugun paneli tara |
+| Ctrl+Shift+S | Genis tarama |
+| Ctrl+Shift+T | Toplu tarama |
+| Ctrl+F / Esc | Filtreye git / filtreyi temizle |
+| Ctrl+C / Ctrl+Shift+C | Secili satiri / tum sonuclari kopyala |
+| Ctrl+N / Ctrl+S / Ctrl+Shift+L | Yeni vaka / vakaya kaydet / vaka listesi |
+| Ctrl+PageUp / Ctrl+PageDown | Onceki / sonraki panel |
+| Ctrl+B / Ctrl+D | Kenar cubugu / detay paneli |
+| Ctrl+, / Ctrl+L | Ayarlar / gunluk |
+| F1 / F11 | Kilavuz / tam ekran |
 
 ---
 
-## 4. Istege Bagli API Anahtarlari
+## 9. Istege Bagli API Anahtarlari
 
-Ucretsiz anahtar gerektiren tek iki kontrol vardir:
+Anahtarsiz calisan tek iki kontrol vardir:
 
-- **VirusTotal** - dosya karmasi zararlili taramasi (hata durumunda atlanir)
+- **VirusTotal** - dosya karmasi zararlili taramasi
 - **AbuseIPDB** - IP kara liste skoru
 
-Anahtarlari **Ayarlar** sekmesine yazin. Anahtar yoksa ilgili bulgu
+Anahtarlari **Ayarlar** sekmesine yazin. Anahtar yoksa ilgili kontrol
 "anahtar gerekli" notuyla atlanir; diger kontroller etkilenmez.
 
-**GitHub** modulu masaustundeki `github_token.txt` dosyasini otomatik bulur
-(cagirmada degilse `Ayarlar` > GitHub API token kutusuna elle yazin).
+**GitHub** modulu masaustundeki github_token.txt dosyasini otomatik bulur.
 
 ---
 
-## 5. Onemli ve Uyarilar
+## 10. Komut Satiri
 
-- **403/429 yanitlari** "erisim engellendi" olarak isaretlenir; platform bot korumasi
-  kullanir. Bunlar "yok" demek degildir, tarayicida dogrulanmalidir.
-- **Yalnizca herkese acik veri** toplanir; hicbir yere giris yapilmaz.
-- 8.8.8.8 gibi butun IP adresleri "Proxy/Hosting" olarak isaretlenir - bu bir
-  bulgu degil, IP'nin kendisine ait bir ozelliktir.
-- Domain tarama port taramasi yaparsa (varsayilan acik) yalnizca kendi veya
-  yetkili oldugunuz sistemlerde calistirin.
-- Arama motoru sorgulari Google/DDG tarafından kotulendiginde bos sonuc doner.
+    python launcher.py --module target --target "kullaniciadi" --json sonuc.json
+    python launcher.py --module usernames --target "kullaniciadi" --report rapor.html
+    python launcher.py --module domain --target "example.com"
+    python launcher.py --module ip --target 8.8.8.8 --quiet
 
----
-
-## 6. Komut Satiri (Otomasyon)
-
-```
-python launcher.py --module usernames --target "kullaniciadi" --json sonuc.json
-python launcher.py --module domain --target "example.com" --report rapor.html
-python launcher.py --module ip --target 8.8.8.8 --quiet
-```
-
-`--json` JSON ciktisi, `--report` HTML/CSV/Markdown raporu yazar.
-`--quiet` konsolsuz (windowed) exe modunda uyari kutusunu kapatir.
+Moduller: target, usernames, deep, email, phone, domain, ip, mailtrace, media,
+files, search, archive, github, leaks, dorks.
 
 ---
 
-## 7. Gelistirme
+## 11. Gelistirme
 
-```
-# testler
-python tests/smoke_check.py    # canli ag dogrulamasi
-python tests/gui_smoke.py      # arayuz dogrulamasi
-python tests/gui_menu.py       # menu / kenar cubugu / filtre / tema dogrulamasi
-python tests/case_flow.py      # vaka akisi dogrulamasi
+    # testler
+    python tests/smoke_check.py    # canli ag dogrulamasi + sahte bulgu denetimi
+    python tests/gui_smoke.py      # arayuz dogrulamasi
+    python tests/gui_menu.py       # sade arayuz + kisayollar + sorgu filtresi
+    python tests/case_flow.py      # vaka akisi
+    python tests/deep_check.py     # derin profil + baslik izi
 
-# EXE derle
-cd build && powershell -ExecutionPolicy Bypass -File build_exe.ps1
+    # EXE derle
+    cd build && powershell -ExecutionPolicy Bypass -File build_exe.ps1
 
-# APK derle (yerel)
-pip install buildozer cython
-cd android && buildozer android debug
+    # APK derle (yerel)
+    pip install buildozer cython
+    cd android && buildozer android debug
 
-# GitHub'a yayinla
-python tools/publish_release.py --repo WantaOsint --tag v1.1.0
-python tools/push.py "degisiklik mesaji"
-python tools/ci_status.py      # CI durumu
-```
+    # GitHub'a yayinla
+    python tools/publish_release.py --repo WantaOsint --tag v1.2.0
+    python tools/push.py "degisiklik mesaji"
+    python tools/dispatch_apk.py --tag v1.2.0
 
-Cekirdek API (`src/wanta_osint/core/`) ve moduller (`src/wanta_osint/modules/`)
-GUI'den bagimsizdir; yeni bir modul eklemek icin `modules/` altina dosya ekleyip
-`gui/tabs.py` icinde bir sekme eklemeniz yeterlidir.
+Cekirdek API (src/wanta_osint/core/) ve moduller (src/wanta_osint/modules/)
+arayuzden bagimsizdir.

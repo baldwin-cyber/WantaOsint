@@ -7,6 +7,9 @@ build/dist/
 build/pyinstaller/
 build/cli_test.json
 build/exe_check.json
+build/tiktok_debug.py
+build/username_debug.py
+build/timing_debug.py
 build/assets/
 dist/
 *.spec.bak

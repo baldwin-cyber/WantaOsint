@@ -13,8 +13,8 @@ from .core.report import write_report
 from .core.utils import app_data_dir, now_iso
 
 MODULES = [
-    "usernames", "email", "domain", "ip", "phone", "media", "files",
-    "dorks", "search", "archive", "github", "leaks",
+    "target", "usernames", "deep", "email", "phone", "domain", "ip",
+    "mailtrace", "media", "files", "search", "archive", "github", "leaks", "dorks",
 ]
 
 _OUTPUT: List[str] = []
@@ -79,13 +79,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.target:
         parser.error("--module kullanildiginda --target zorunludur")
 
-    from .modules import archive, dorks, domain, email, files, github, ip, leaks
-    from .modules import media, phone, search, usernames
+    from .modules import archive, deep, dorks, domain, email, files, github, ip, leaks
+    from .modules import mailtrace, media, phone, search, target as target_module, usernames
 
     http = Http(timeout=args.timeout, proxy=args.proxy or None, workers=args.workers)
     target = args.target
 
-    if args.module == "usernames":
+    if args.module == "target":
+        result = target_module.run(http, target)
+    elif args.module == "mailtrace":
+        result = mailtrace.run(http, target)
+    elif args.module == "deep":
+        result = deep.run(http, target)
+    elif args.module == "usernames":
         result = usernames.run(http, target)
     elif args.module == "email":
         result = email.run(http, target)
@@ -112,12 +118,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         parser.error("Bilinmeyen modul")
 
+    real = result.real_findings()
     emit("[{}] {} | {} bulgu | {:.1f} sn".format(
-        now_iso(), result.module, len(result.findings), result.duration))
-    for item in result.findings[:40]:
+        now_iso(), result.module, len(real), result.duration))
+    for item in real[:40]:
         emit("  [{}] {} -> {}".format(item.severity, item.title, str(item.value)[:110]))
-    if len(result.findings) > 40:
-        emit("  ... {} bulgu daha".format(len(result.findings) - 40))
+    if len(real) > 40:
+        emit("  ... {} bulgu daha".format(len(real) - 40))
 
     if args.json_out:
         directory = os.path.dirname(os.path.abspath(args.json_out))

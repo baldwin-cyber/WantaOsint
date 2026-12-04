@@ -1,4 +1,14 @@
-"""Bulgu (finding) ve sonuc modelleri."""
+"""Bulgu (finding) ve sonuc modelleri.
+
+Her bulgu bir "kind" degeri tasir:
+
+    evidence : dogrulanmis gozlem (kaynak URL ile birlikte)
+    info     : hedef hakkinda dogrulanmis ama istihbarat olmayan bilgi
+    query    : arama sorgusu - sonuc DEGIL, sonuc tablosuna girmez
+
+Kural: sonuc tablosunda ve raporda yalnizca evidence + info bulgulari yer alir.
+Boylece "gercekte var olmayan" hicbir sey bulgu gibi gosterilmez.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +26,9 @@ SEVERITY_TR = {
     "info": "Bilgi",
 }
 
+KINDS = ["evidence", "info", "query"]
+KIND_TR = {"evidence": "Kanit", "info": "Bilgi", "query": "Sorgu"}
+
 
 @dataclass
 class Finding:
@@ -29,6 +42,12 @@ class Finding:
     confidence: str = "medium"
     detail: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+    kind: str = "evidence"
+
+    @property
+    def is_real(self) -> bool:
+        """Sorgu olmayan, yani gercekten gozlemlenmis bulgu mu?"""
+        return self.kind != "query"
 
     def to_dict(self) -> dict:
         return {
@@ -40,6 +59,7 @@ class Finding:
             "confidence": self.confidence,
             "detail": self.detail,
             "extra": self.extra,
+            "kind": self.kind,
         }
 
     def to_row(self) -> List[str]:
@@ -66,6 +86,22 @@ class Result:
         for item in findings:
             self.findings.append(item)
 
+    def add_query(self, title: str, value: str, url: str = "", detail: str = "",
+                  module: str = "") -> Finding:
+        """Sonuc olmayan arama sorgusu ekler (tabloya ve rapora girmez)."""
+        return self.add(
+            Finding(
+                module=module or self.module,
+                title=title,
+                value=value,
+                url=url,
+                severity="info",
+                confidence="low",
+                detail=detail or "Arama sorgusu - sonuc degil",
+                kind="query",
+            )
+        )
+
     def error(self, message: str) -> None:
         if message:
             self.errors.append(str(message))
@@ -79,21 +115,37 @@ class Result:
         end = self.finished_at or time.time()
         return max(0.0, end - self.started_at)
 
+    def real_findings(self) -> List[Finding]:
+        """Yalnizca gercekten gozlemlenmis bulgular."""
+        return [item for item in self.findings if item.is_real]
+
+    def queries(self) -> List[Finding]:
+        return [item for item in self.findings if not item.is_real]
+
+    def merge(self, other: "Result") -> "Result":
+        """Baska bir sonucun bulgu ve hatalarini bu sonuca katar."""
+        for item in other.findings:
+            self.findings.append(item)
+        for message in other.errors:
+            self.errors.append(message)
+        return self
+
     def counts(self) -> Dict[str, int]:
         counts = {name: 0 for name in SEVERITIES}
-        for item in self.findings:
+        for item in self.real_findings():
             key = item.severity if item.severity in counts else "info"
             counts[key] += 1
         return counts
 
-    def to_dict(self) -> dict:
+    def to_dict(self, include_queries: bool = True) -> dict:
+        items = self.findings if include_queries else self.real_findings()
         return {
             "module": self.module,
             "target": self.target,
             "started_at": self.started_at,
             "finished_at": self.finished_at or time.time(),
             "duration": round(self.duration, 2),
-            "findings": [item.to_dict() for item in self.findings],
+            "findings": [item.to_dict() for item in items],
             "errors": list(self.errors),
             "meta": self.meta,
         }

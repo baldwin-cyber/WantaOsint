@@ -1,7 +1,7 @@
 # Wanta OSINT
 
-**Wanta OSINT**, uyumlu (kullanici adi / e-posta / alan adi / IP / telefon / gorsel / dosya)
-uzerinden acik kaynakli istihbarat toplayan, tamamen ucretsiz ve acik kaynak kullanan
+**Wanta OSINT**, kullanici adi / e-posta / alan adi / IP / telefon / dosya uzerinden
+acik kaynakli istihbarat toplayan, tamamen ucretsiz ve acik kaynak kullanan
 masaustu (Windows) ve Android uygulamasidir.
 
 Teknik bagimliligin **tamami** acik kaynaktir ve API anahtari zorunlu degildir:
@@ -18,148 +18,136 @@ Teknik bagimliligin **tamami** acik kaynaktir ve API anahtari zorunlu degildir:
 | Grafik arayuz | Python **Tkinter** (stdlib) | - |
 | Android arayuz | [Kivy](https://kivy.org) (MIT) | - |
 
-Istege bagli anahtarlar (VirusTotal, AbuseIPDB) uygulama icindeki **Ayarlar**
-sekmesinden girilir; girilmezse ilgili kontroller "anahtar gerekli" olarak atlanir.
+Istege bagli anahtarlar (VirusTotal, AbuseIPDB) **Ayarlar** sekmesinden girilir;
+girilmezse ilgili kontroller "anahtar gerekli" olarak atlanir.
+
+---
+
+## Temel kural: yalnizca dogrulanmis bulgu
+
+Sonuc tablosunda ve raporda **gercekten gozlemlenmis** veriler yer alir:
+
+- Bir hesabin "bulundu" sayilmasi icin sayfa govdesinde kullanici adi gecmeli,
+  sayfada "bulunamadi" ifadesi olmamali ve baska sayfaya yonlendirilmemelidir.
+- Bot korumasi (WAF) donen platformlar **"erisim engellendi"** olarak isaretlenir.
+  Hesap varligi bilinmez ve tahmin edilmez.
+- Telefon ve e-posta yalnizca sayfa metninde **gercekten gecen** sayfalarda raporlanir.
+- Uretilen arama sorgulari bulgu degildir; varsayilan olarak tabloda gosterilmez.
 
 ---
 
 ## Ozellikler
 
-1. **Kullanici Adi Taramasi** - 60+ platformda (GitHub, Reddit, Steam, Keybase, TikTok,
-   Telegram, Instagram, X, YouTube, npm, PyPI, Docker Hub, Hacker News, Chess.com, Lichess,
-   Gravatar, Medium, Patreon, Behance, Dribbble, WordPress, Blogger, Tumblr...) es zamanli kontrol.
-   403/429 yanitlari "bloklandi" olarak isaretlenir, yanlis negatif uretilmez.
-2. **E-posta OSINT** - MX/A/AAAA kayitlari, SPF + DMARC, Gravatar profil hash'i,
-   disposable e-posta tespiti, role-based adres analizi, ucretsiz saglayici tespiti.
-3. **Alan Adi** - WHOIS (IANA -> TLD -> registrar), tam DNS seti, subdomain kesfi,
-   SSL/TLS sertifika analizi, guvenlik basliklari, robots.txt/sitemap, CMS & teknoloji
-   parmak izi, yonetim paneli tespiti, favicon hash'i, hizli port tarama.
-4. **IP Adresi** - cografi konum, ISP/ASN, reverse DNS, proxy/VPN/hosting tespiti,
-   port taramasi, AbuseIPDB kara liste (anahtar gerekli).
-5. **Telefon** - numara normalizasyonu, ulke/operator onegi, Turk operator onigi
-   (Turkcell / Vodafone / Turk Telekom).
-6. **Gorsel / Medya** - EXIF (GPS, kamera, yazilim, tarih), GPS -> adres cozumleme
-   (OpenStreetMap Nominatim), MD5/SHA1/SHA256, dosya boyutu, PDF meta verisi.
-7. **Dosya / Hash** - karma uretimi, VirusTotal & abuse.ch baglantilari (ucretsiz).
-8. **Dork Olusturucu** - Google / Bing / DuckDuckGo icin 30+ hazir dork sablonu.
-9. **Arama** - DuckDuckGo, Bing ve Google News RSS ile arama; sonuc tabloya aktarilir.
-10. **Web Arsivi** - Wayback CDX ile alan adi gecmisi, ilk/son yakalama, arsiv zaman cizelgesi.
-11. **GitHub OSINT** - token ile profil, depolar, yildizlar, takipciler, gizli dosyalar,
-    e-posta/komut aramasi, rate limit.
-12. **Sizinti Arama** - Pastebin/hastebin/rentry vb. dorklari, HIBP "pwned password" API.
-13. **Vaka Yonetimi** - SQLite vaka veritabani, kanit kaydi, HTML / CSV / Markdown rapor ciktisi.
+1. **Genis Tarama** - tek hedef girilir, tipi otomatik secilir ve ilgili tum moduller
+   birlikte calisir (kullanici adi / e-posta / telefon / alan adi / IP).
+2. **Kullanici Adi** - 80 platformda es zamanli kontrol + bulunan hesaplarin derin profili.
+3. **Derin Profil** - bulunan hesaplar icin gorunen ad, biyografi, konum, sirket,
+   takipci/takip/gonderi sayilari, hesap olusturma tarihi, dogrulanmis rozet, avatar,
+   kimlik baglantilari (Keybase kanitlari, Linktree), profil metnindeki e-posta/telefon.
+4. **Bagli Altyapi IP** - profilde baglantisi verilen sitenin IP adresi, ISS/ASN ve
+   barindirma bilgisi cozulur.
+5. **E-posta** - alan adi kayitlari (MX/SPF/DMARC/NS), Gravatar profili ve adresin
+   gectigi dogrulanmis web sayfalari.
+6. **E-posta Baslik Izi** - size gelen bir e-postanin basliklarindan gonderen sunucu
+   IP'si, rota ve SPF/DKIM/DMARC sonuclari cikarilir.
+7. **Telefon** - numara bicimi ve operator oneki dogrulamasi + numaranin gectigi
+   dogrulanmis sayfalar.
+8. **Alan Adi** - WHOIS, tam DNS seti, subdomain kesfi, TLS sertifika analizi, guvenlik
+   basliklari, CMS/teknoloji parmak izi, port tarama.
+9. **IP Adresi** - cografi konum, ISP/ASN, reverse DNS, proxy/VPN/hosting tespiti.
+10. **Gorsel / Dosya** - EXIF (GPS, kamera, tarih), GPS -> adres, MD5/SHA1/SHA256, PDF meta.
+11. **Web Aramasi** - DuckDuckGo, Bing ve Google News (paralel, rate limit korumali).
+12. **GitHub OSINT** - profil, depolar, gizli dosyalar, e-posta aramasi.
+13. **Sizinti** - paste sitelerinde gercek arama + HIBP parola aralik API'si.
+14. **Web Arsivi** - Wayback CDX ile alan adi gecmisi ve kategori analizi.
+15. **Vaka Yonetimi** - SQLite vaka veritabani, HTML / CSV / Markdown rapor.
+
+### Bilinen sinirlar (acikca)
+
+- **TikTok, Instagram, X (Twitter), Facebook** gibi platformlar otomatik isteklere WAF
+  sayfasi doner. Bu platformlarda hesap varligi otomatik dogrulanamaz; uygulama
+  "erisim engellendi" der ve tarayicida kontrol etmenizi onerir. Sahte "bulundu"
+  bilgisi uretilmez.
+- **Bir kisinin IP adresi sosyal medya kullanici adindan acik kaynaklarla elde
+  edilemez.** Uygulama bunu yapmaz. Elde edilebilenler: profilde bagli sitenin IP'si
+  ve elinizdeki bir e-postanin baslik izi.
 
 ---
 
-## Arayuz ve Menu Yapisi
+## Arayuz
 
-Masaustu arayuzu (Tkinter) sekmeli yapinin uzerine tam bir menu mimarisi ekler:
+Sade tasarim: menu cubugu ve arac cubugu yoktur.
 
-| Katman | Icerik |
+| Alan | Icerik |
 |---|---|
-| **Menu cubugu** | `Dosya` (vaka, rapor, cikis), `Duzen` (filtre, kopyalama, ayarlar), `Gorunum` (panel ve tema anahtarlari, sekme gezinme, tam ekran), `Araclar` (tarama, kapsamli/toplu tarama, modul secimi, son islemler, API testi, gunluk), `Yardim` (kilavuz, surum, depo, hakkinda) |
-| **Arac cubugu** | Hizli hedef kutusu + `Tara`, canli filtre kutusu + `Temizle`, `Rapor` / `Ayarlar` / `Gunluk` butonlari, aktif vaka etiketi |
-| **Kenar cubugu** | Kategorili arac listesi (Kimlik, Ag, Medya, Arama, Vaka) + arac arama kutusu |
-| **Sekmeler** | 14 arac paneli; kenar cubugundan veya `Araclar > Modul Sec ve Tara` ile gecilir |
-| **Detay paneli** | Secili satirin ayrintisi; `Ctrl+D` ile acilir/kapanir |
-| **Sag tik menusu** | Kaynagi ac, deger/satir/JSON kopyala, basliga gore filtrele, deger icin dork ac, ayrinti |
-| **Durum cubugu** | Islem durumu, ilerleme cubugu, toplam bulgu sayisi |
+| **Baslik** | Uygulama adi, surum ve canli filtre kutusu |
+| **Kenar cubugu** | Genis Tarama / Araclar / Yonetim gruplari, aktif arac vurgusu |
+| **Arac paneli** | Hedef kutusu, secenekler, Tara dugmesi, sonuc tablosu, detay paneli |
+| **Durum cubugu** | Islem durumu, ilerleme, toplam bulgu sayisi |
+| **Sag tik** | Kaynagi ac, kopyala (deger / satir / JSON), basliga gore filtrele |
 
-**Tarama modlari**
-
-- `F5` - bulundugun sekmeyi tara
-- `Ctrl+Shift+S` - **Kapsamli tarama**: hedef tipine gore birden fazla modul tek seferde calisir
-  (e-posta -> email/leaks/search, IP -> ip/search, alan adi -> domain/dorks/archive/search,
-  diger -> usernames/github/dorks/search)
-- `Ctrl+Shift+T` - **Toplu tarama**: birden fazla hedefi tek modulde sirayla tarar
-
-**Klavye kisayollari**
-
-| Kisayol | Islev |
-|---|---|
-| `Ctrl+N` / `Ctrl+Shift+L` | Yeni vaka / vaka listesi |
-| `Ctrl+S` | Sonuclari vakaya kaydet |
-| `Ctrl+F` / `Esc` | Filtreye git / filtreyi temizle |
-| `Ctrl+C` / `Ctrl+Shift+C` | Secili satiri / tum sonuclari kopyala |
-| `Ctrl+B` / `Ctrl+T` / `Ctrl+D` | Kenar cubugu / sekme seridi / detay paneli |
-| `Ctrl+PageUp` / `Ctrl+PageDown` | Onceki / sonraki sekme |
-| `F5` / `Ctrl+Shift+S` / `Ctrl+Shift+T` | Sekme taramasi / kapsamli / toplu tarama |
-| `Ctrl+L` / `F1` / `F11` | Gunluk / kilavuz / tam ekran |
-
-**Gorunum**: `Gorunum > Tema` ile koyu ve aydinlik tema arasinda gecis yapilir; secim
-`settings.json` dosyasina yazilir ve uygulama yeniden acildiginda korunur.
+Klavye kisayollari calisir; **tam listesi Ayarlar sekmesindedir**.
 
 ---
 
 ## Kurulum
 
-```
-pip install -r requirements.txt
-python launcher.py            # GUI (masaustu)
-python launcher.py --help     # CLI
-python -m wanta_osint         # GUI (paket modu)
-```
+    pip install -r requirements.txt
+    python launcher.py            # GUI (masaustu)
+    python launcher.py --help     # CLI
+    python -m wanta_osint         # GUI (paket modu)
 
 ## Windows EXE
 
-```
-cd build
-powershell -ExecutionPolicy Bypass -File build_exe.ps1
-# -> dist\WantaOsint.exe  (masaustune de kopyalanir)
-```
+    cd build
+    powershell -ExecutionPolicy Bypass -File build_exe.ps1
+    # -> dist\WantaOsint.exe  (masaustune de kopyalanir)
 
 ## Android APK
 
-```
-pip install buildozer cython
-cd android && buildozer android debug
-# -> bin/*.apk
-```
+    pip install buildozer cython
+    cd android && buildozer android debug
 
-CI uzerinden de otomatik uretilir: .github/workflows/apk.yml her surum etiketinde
-veya elle tetiklendiginde APK'yi derleyip GitHub Release'e yukler.
+CI uzerinden de uretilir: .github/workflows/apk.yml her surum etiketinde APK'yi
+derleyip GitHub Release'e yukler.
 
 ## Komut Satiri
 
-```
-python launcher.py --module usernames --target "kullaniciadi" --json sonuc.json
-python launcher.py --module domain --target "ornek.com" --report rapor.html
-python launcher.py --module ip --target 8.8.8.8
-```
+    python launcher.py --module target --target "kullaniciadi" --json sonuc.json
+    python launcher.py --module usernames --target "kullaniciadi" --report rapor.html
+    python launcher.py --module domain --target "ornek.com"
+    python launcher.py --module ip --target 8.8.8.8
 
 ---
 
 ## Proje Yapisi
 
-```
-WantaOsint/
-+-- launcher.py            # Masaustu (Windows/Linux/macOS) giris noktasi
-+-- main.py                # Android (Kivy) giris noktasi
-+-- src/wanta_osint/
-|   +-- cli.py              # Komut satiri arayuzu
-|   +-- platforms.py        # 60+ platform kayitlari
-|   +-- core/               # ag, bulgu modeli, vaka veritabani, rapor, veri tablolari
-|   +-- modules/            # 12 OSINT modulu
-|   +-- gui/                # menu, kenar cubugu, tema, arac cubugu, 14 sekme
-+-- android/               # Buildozer yapilandirmasi
-+-- build/                 # PyInstaller spec + ikon + derleme betigi
-+-- tests/                 # canli ag ve GUI dogrulama testleri
-+-- .github/workflows/     # APK (buildozer) otomasyonu
-```
+    WantaOsint/
+    +-- launcher.py            # Masaustu giris noktasi
+    +-- main.py                # Android (Kivy) giris noktasi
+    +-- src/wanta_osint/
+    |   +-- cli.py              # Komut satiri arayuzu
+    |   +-- platforms.py        # 80 platform kayit defteri
+    |   +-- core/               # ag, bulgu modeli, vaka veritabani, rapor, veri tablolari
+    |   +-- modules/            # OSINT modulleri (deep, target, mailtrace, usernames, ...)
+    |   +-- gui/                # sade Tkinter arayuzu
+    +-- android/               # Buildozer yapilandirmasi
+    +-- build/                 # PyInstaller spec + ikon + derleme betigi
+    +-- tests/                 # canli ag ve arayuz dogrulama testleri
+    +-- .github/workflows/     # EXE + APK otomasyonu
 
 ## Testler
 
-```
-python tests/smoke_check.py   # canli ag dogrulamasi (her modul)
-python tests/gui_smoke.py     # arayuz dogrulamasi
-python tests/gui_menu.py      # menu cubugu / kenar cubugu / filtre / tema dogrulamasi
-python tests/case_flow.py     # vaka olustur -> kaydet -> listele -> raporla -> sil
-```
+    python tests/smoke_check.py   # canli ag dogrulamasi (her modul, sahte bulgu denetimi)
+    python tests/gui_smoke.py     # arayuz dogrulamasi
+    python tests/gui_menu.py      # sade arayuz + kisayollar + sorgu filtresi
+    python tests/case_flow.py     # vaka olustur -> kaydet -> listele -> raporla -> sil
+    python tests/deep_check.py    # derin profil + baslik izi + gercek sonuc kurali
 
 ## Yasal Uyari
 
-Wanta OSINT yalnizca **herkese acik** kaynaklardan veri toplar; kimlik dogrulama gerektiren
-sistemlere girmez. Yalnizca yasal amaclar ve yetkili kapsamda kullanin.
+Wanta OSINT yalnizca **herkese acik** kaynaklardan veri toplar; kimlik dogrulama
+gerektiren sistemlere girmez. Yalnizca yasal amaclar ve yetkili kapsamda kullanin.
 
 ## Lisans
 

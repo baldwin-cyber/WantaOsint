@@ -50,7 +50,7 @@ def _severity_badge(severity: str) -> str:
 
 def build_html(results: Iterable[Result], title: str = "Wanta OSINT Raporu", subtitle: str = "") -> str:
     results = list(results)
-    all_findings = [item for result in results for item in result.findings]
+    all_findings = [item for result in results for item in result.real_findings()]
     counts = {name: 0 for name in SEVERITY_TR}
     for item in all_findings:
         key = item.severity if item.severity in counts else "info"
@@ -92,19 +92,19 @@ def build_html(results: Iterable[Result], title: str = "Wanta OSINT Raporu", sub
             html.escape(result.module.upper()), html.escape(result.target or "-")))
         parts.append(
             '<div class="meta">sure: {:.1f} sn &middot; bulgu: {} &middot; hata: {}</div>'.format(
-                result.duration, len(result.findings), len(result.errors)
+                result.duration, len(result.real_findings()), len(result.errors)
             )
         )
         if result.meta:
             parts.append("<pre>{}</pre>".format(html.escape(json.dumps(result.meta, ensure_ascii=False, indent=2, default=str))))
-        if not result.findings:
-            parts.append('<p class="empty">Bu modul icin bulgu uretilmedi.</p>')
+        if not result.real_findings():
+            parts.append('<p class="empty">Bu modul icin dogrulanmis bulgu uretilmedi.</p>')
         else:
             parts.append(
                 "<table><thead><tr><th>Baslik</th><th>Deger</th><th>Onem</th>"
                 "<th>Guven</th><th>Kaynak</th><th>Detay</th></tr></thead><tbody>"
             )
-            for item in sort_findings(result.findings):
+            for item in sort_findings(result.real_findings()):
                 link = (
                     '<a href="{}" target="_blank">{}</a>'.format(
                         html.escape(item.url), html.escape(item.url[:120])
@@ -144,7 +144,7 @@ def build_csv(results: Iterable[Result]) -> str:
     )
     for result in results:
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        for item in result.findings:
+        for item in result.real_findings():
             writer.writerow(
                 [
                     item.module or result.module,
@@ -169,9 +169,9 @@ def build_markdown(results: Iterable[Result], title: str = "Wanta OSINT Raporu")
         lines.append("")
         lines.append("| Baslik | Deger | Onem | Guven | Kaynak |")
         lines.append("|---|---|---|---|---|")
-        if not result.findings:
-            lines.append("| _bulgu yok_ | | | | |")
-        for item in sort_findings(result.findings):
+        if not result.real_findings():
+            lines.append("| _dogrulanmis bulgu yok_ | | | | |")
+        for item in sort_findings(result.real_findings()):
             value = str(item.value).replace("|", "/")[:120]
             lines.append(
                 "| {} | {} | {} | {} | {} |".format(

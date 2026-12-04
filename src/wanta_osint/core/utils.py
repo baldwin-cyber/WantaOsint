@@ -153,6 +153,49 @@ def unique(values: Iterable) -> list:
     return result
 
 
+META_A = re.compile(
+    r"<meta[^>]+(?:property|name)\s*=\s*[\"']([^\"']+)[\"'][^>]*?content\s*=\s*[\"']([^\"']*)[\"']",
+    re.IGNORECASE,
+)
+META_B = re.compile(
+    r"<meta[^>]+content\s*=\s*[\"']([^\"']*)[\"'][^>]*?(?:property|name)\s*=\s*[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+
+
+def meta_value(markup: str, key: str) -> str:
+    """HTML icindeki <meta property|name=... content=...> degerini okur."""
+    key = (key or "").lower()
+    for pattern, first, second in ((META_A, 1, 2), (META_B, 2, 1)):
+        for match in pattern.finditer(markup or ""):
+            if match.group(first).lower() == key:
+                return html_mod.unescape(match.group(second)).strip()
+    return ""
+
+
+def mentions_number(text: str, digits: str, tail: int = 9) -> bool:
+    """Metin icinde telefon numarasi geciyor mu?
+
+    Bicim farkliliklarina (+90 532 123 45 67 / 905321234567) dayaniklidir.
+    Yalnizca son 'tail' hane eslestirilir; boylece ulke kodu farki sorun olmaz.
+    """
+    needle = re.sub(r"[^0-9]", "", digits or "")
+    if len(needle) < 6:
+        return False
+    needle = needle[-tail:]
+    haystack = re.sub(r"[^0-9]", "", text or "")
+    return needle in haystack
+
+
+def mentions_text(text: str, value: str) -> bool:
+    """Metin icinde aranan ifade gecmiyor mu (kucuk harf, bosluk duyarsiz)."""
+    if not value:
+        return False
+    haystack = re.sub(r"\s+", " ", (text or "").lower())
+    needle = re.sub(r"\s+", " ", value.lower())
+    return needle in haystack
+
+
 def app_data_dir() -> str:
     """Uygulama veri klasoru (Windows: APPDATA/WantaOSINT)."""
     base = os.environ.get("APPDATA") or os.path.expanduser("~")

@@ -1,13 +1,23 @@
-"""Kullanici adi arama modulu: 60+ platformda es zamanli kontrol."""
+"""Kullanici adi arama modulu: 60+ platformda es zamanli kontrol + derin profil.
+
+Kurallar:
+  - Tabloya yalnizca GERCEKTEN dogrulanmis hesaplar ve erisim engelleri yazilir.
+  - "Bulunamadi" sonuclari tabloya yazilmaz; yalnizca meta ozetinde sayilir.
+  - Bir hesabin "bulundu" sayilmasi icin sayfa iceriginde veya son URL'de
+    kullanici adi gecmelidir (yanlis pozitifleri onler).
+  - deep=True ise bulunan hesaplarin profil detaylari da toplanir.
+"""
 
 from __future__ import annotations
 
+import re
 from typing import List, Optional
 from urllib.parse import quote
 
 from ..core.findings import Finding, Result
 from ..core.net import Http
-from ..platforms import PLATFORMS, Platform, get_platforms
+from ..core.utils import meta_value, normalize_username
+from ..platforms import Platform, get_platforms
 
 STATE_LABELS = {
     "found": "BULUNDU",
@@ -38,34 +48,83 @@ def _json_matches(data, path: str, mode: str) -> bool:
     value = _json_value(data, path)
     if mode == "nonempty_list":
         return isinstance(value, list) and len(value) > 0
-    if isinstance(value, list):
-        return len(value) > 0
-    if isinstance(value, dict):
+    if isinstance(value, (list, dict)):
         return len(value) > 0
     return bool(value)
 
 
-def _github_detail(data) -> str:
-    if not isinstance(data, dict):
-        return ""
-    bits = []
-    if data.get("name"):
-        bits.append("ad: {}".format(data.get("name")))
-    if data.get("bio"):
-        bits.append("bio: {}".format(str(data.get("bio"))[:120]))
-    if data.get("location"):
-        bits.append("konum: {}".format(data.get("location")))
-    if data.get("company"):
-        bits.append("sirket: {}".format(data.get("company")))
-    if data.get("blog"):
-        bits.append("web: {}".format(data.get("blog")))
-    if data.get("email"):
-        bits.append("eposta: {}".format(data.get("email")))
-    bits.append("repo: {}".format(data.get("public_repos", "?")))
-    bits.append("takipci: {}".format(data.get("followers", "?")))
-    bits.append("takip: {}".format(data.get("following", "?")))
-    bits.append("olusturma: {}".format(data.get("created_at", "?")))
-    return " | ".join(bits)
+# Sayfa govdesinde gecen bu ifadeler hesabin VAR OLMADIGINI gosterir.
+NOT_FOUND_MARKERS = (
+    "page not found", "this page isn't available", "this page is not available",
+    "sorry, this page", "user not found", "account not found", "profile not found",
+    "no such user", "doesn't exist", "does not exist", "couldn't find this account",
+    "we couldn't find", "no results found", "site doesn't exist", "blog doesn't exist",
+    "this account doesn't exist", "nothing here", "user does not exist",
+    "the page you are looking for", "hmm, this page", "content is not available",
+)
+
+
+WAF_MARKERS = (
+    "slardar", "cf-chl-bypass", "challenge-platform", "just a moment",
+    "attention required", "ddos-guard", "verify you are human", "captcha",
+    "enable javascript and cookies", "bot detection", "access denied",
+    "request blocked", "unusual traffic",
+)
+
+
+def _is_challenge(response) -> bool:
+    """Bot korumasi (WAF) sayfasi mi?
+
+    Bu sayfalar her adres icin ayni 200 yanitini doner; "hesap bulundu"
+    demmek yanlis pozitif uretir. Boyle bir yanit engellenmis sayilir.
+    """
+    text = response.text or ""
+    lowered = text[:30000].lower()
+    # Yalnizca HTML sayfalari denetlenir; JSON API yanitlari kucuk olabilir.
+    if "<html" not in lowered and "<!doctype html" not in lowered:
+        return False
+    if any(marker in lowered for marker in WAF_MARKERS):
+        return True
+    return response.status == 200 and len(text) < 1200
+
+
+def _exact_match(items, username: str) -> bool:
+    """JSON listesinde kullanici adi birebir eslesen bir kayit var mi?"""
+    if not isinstance(items, list):
+        return True
+    needle = (username or "").strip().lower()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for key in ("username", "login", "display_name", "name", "id", "keybase"):
+            value = item.get(key)
+            if isinstance(value, str) and value.strip().lower() == needle:
+                return True
+    return False
+
+
+def _says_not_found(response) -> str:
+    """Govdede 'bulunamadi' anlamina gelen bir ifade varsa onu dondurur."""
+    lowered = (response.text or "")[:120000].lower()
+    for marker in NOT_FOUND_MARKERS:
+        if marker in lowered:
+            return marker
+    return ""
+
+
+def _mentions_username(response, username: str) -> bool:
+    """Sayfa govdesinde kullanici adi geciyor mu?
+
+    Son URL kontrol edilmez: profil adresleri zaten kullanici adini icerir,
+    bu yuzden URL her zaman eslesir ve hicbir sey dogrulamaz.
+    """
+    needle = (username or "").lower()
+    if not needle:
+        return False
+    try:
+        return needle in (response.text or "")[:400000].lower()
+    except Exception:
+        return False
 
 
 def check_platform(http: Http, platform: Platform, username: str) -> dict:
@@ -85,10 +144,24 @@ def check_platform(http: Http, platform: Platform, username: str) -> dict:
     elif response.missing:
         state = "not_found"
         evidence = "HTTP 404"
+    elif _is_challenge(response):
+        state = "blocked"
+        evidence = "bot korumasi (WAF) sayfasi - otomatik dogrulama yapilamiyor"
     elif response.ok:
         state = "found"
         evidence = "HTTP {}".format(response.status)
-        if platform.check == "json":
+        if platform.blocked:
+            # Bot engeli bilinen platform: yalnizca profil aciklamasinda
+            # @kullaniciadi gecerse hesap dogrulanmis sayilir.
+            markup = response.text or ""
+            blob = "{} {}".format(meta_value(markup, "og:description"),
+                                  meta_value(markup, "og:title")).lower()
+            if "@" + username.lower() in blob:
+                evidence = "profil aciklamasinda @{} gecti".format(username)
+            else:
+                state = "blocked"
+                evidence = "HTTP {} - otomatik dogrulama yapilamiyor".format(response.status)
+        elif platform.check == "json":
             data = response.json_data
             if data is None:
                 state = "blocked"
@@ -96,36 +169,51 @@ def check_platform(http: Http, platform: Platform, username: str) -> dict:
             elif not _json_matches(data, platform.json_path, platform.json_mode):
                 state = "not_found"
                 evidence = "JSON alani bos: {}".format(platform.json_path or "(tum belge)")
+            elif platform.json_mode == "nonempty_list" and not _exact_match(
+                    _json_value(data, platform.json_path), username):
+                # Isim benzerligi ile eslesen listeler yanlis pozitif uretir.
+                state = "not_found"
+                evidence = "liste dondu ama kullanici adi birebir eslesmedi"
             else:
-                if platform.name == "GitHub":
-                    evidence = _github_detail(data)
-                    extra["github"] = {
-                        "followers": data.get("followers"),
-                        "following": data.get("following"),
-                        "public_repos": data.get("public_repos"),
-                        "created_at": data.get("created_at"),
-                        "blog": data.get("blog"),
-                        "email": data.get("email"),
-                        "location": data.get("location"),
-                    }
-                elif platform.name == "Keybase":
-                    user = data.get("user") or {}
-                    evidence = "keybase: {}".format(user.get("keybase"))
-                    extra["keybase"] = user
+                extra["json"] = _json_value(data, platform.json_path)
         elif platform.check == "deny":
             lowered = response.text.lower()
             hit = next((item for item in platform.deny if item.lower() in lowered), None)
             if hit:
                 state = "not_found"
                 evidence = "icerik: {}".format(hit)
+            elif not _mentions_username(response, username):
+                state = "not_found"
+                evidence = "kullanici adi sayfa iceriginde gecmiyor"
         elif platform.check == "allow":
             lowered = response.text.lower()
             if not any(item.lower() in lowered for item in platform.allow):
                 state = "not_found"
                 evidence = "beklenen icerik bulunamadi"
+        else:
+            if not _mentions_username(response, username):
+                state = "not_found"
+                evidence = "kullanici adi sayfa iceriginde gecmiyor"
     else:
         state = "error"
         evidence = "HTTP {}".format(response.status)
+
+    if state == "found" and platform.check != "json":
+        marker = _says_not_found(response)
+        if marker:
+            state = "not_found"
+            evidence = "sayfa icerigi: {}".format(marker)
+        elif not platform.blocked and username.lower() not in (response.final_url or "").lower():
+            state = "not_found"
+            evidence = "istenen adresten baska sayfaya yonlendirildi"
+
+    if platform.name == "Telegram" and state == "found":
+        # t.me her kullanici adi icin sayfa doner; gercek hesapta
+        # tgme_page_title dolu olur.
+        if not re.search(r'class="tgme_page_title"[^>]*>\s*(?:<span[^>]*>)?\s*([^<]{1,120})',
+                         response.text or ""):
+            state = "not_found"
+            evidence = "profil basligi bos (hesap yok)"
 
     return {
         "platform": platform.name,
@@ -139,10 +227,11 @@ def check_platform(http: Http, platform: Platform, username: str) -> dict:
     }
 
 
-def run(http: Http, username: str, tags: Optional[List[str]] = None, platforms=None) -> Result:
-    """Verilen kullanici adini secilen platformlarda ara."""
+def run(http: Http, username: str, tags: Optional[List[str]] = None, platforms=None,
+        deep: bool = True, progress=None) -> Result:
+    """Verilen kullanici adini secilen platformlarda ara ve bulunanlari detaylandir."""
     result = Result(module="usernames", target=username)
-    username = (username or "").strip().lstrip("@")
+    username = normalize_username(username)
     if not username:
         result.error("kullanici adi bos")
         return result.finish()
@@ -150,64 +239,68 @@ def run(http: Http, username: str, tags: Optional[List[str]] = None, platforms=N
     targets = platforms if platforms is not None else get_platforms(tags)
     checks = http.map(targets, lambda item: check_platform(http, item, username))
 
-    found = 0
-    blocked = 0
+    found_checks: List[dict] = []
+    not_found: List[str] = []
+    blocked_names: List[str] = []
+
     for check in checks:
         if isinstance(check, Exception):
             result.error(str(check))
             continue
-        platform = next((p for p in targets if p.name == check["platform"]), None)
         tags_text = ", ".join(check.get("tags") or [])
         if check["state"] == "found":
-            found += 1
-            severity = "medium"
-            confidence = "high"
-            if platform and platform.name in ("Instagram", "X (Twitter)", "Facebook"):
-                severity = "low"
-                confidence = "medium"
+            found_checks.append(check)
+            platform_obj = next((item for item in targets
+                                 if item.name == check["platform"]), None)
+            strict = bool(platform_obj and platform_obj.check in ("json", "deny", "allow"))
             result.add(
                 Finding(
                     module="usernames",
-                    title="{} profili bulundu".format(check["platform"]),
+                    title="{} hesabi bulundu".format(check["platform"]),
                     value=check["url"],
                     url=check["url"],
-                    severity=severity,
-                    confidence=confidence,
-                    detail="{} | etiketler: {}".format(check["evidence"], tags_text),
+                    severity="medium",
+                    confidence="high" if strict else "medium",
+                    detail="Dogrulama: {} | etiketler: {} | {}".format(
+                        check["evidence"], tags_text,
+                        "yapisal dogrulama" if strict
+                        else "sayfa govdesinde kullanici adi gecti - tarayicida teyit edin"),
                     extra=check.get("extra") or {},
                 )
             )
         elif check["state"] == "blocked":
-            blocked += 1
-            result.add(
-                Finding(
-                    module="usernames",
-                    title="{} erisim engellendi".format(check["platform"]),
-                    value=check["url"],
-                    url=check["url"],
-                    severity="info",
-                    confidence="low",
-                    detail="{} - {}".format(check["evidence"], check.get("note") or "manuel dogrulama onerilir"),
-                )
+            blocked_names.append(check["platform"])
+        elif check["state"] == "not_found":
+            not_found.append(check["platform"])
+
+    if blocked_names:
+        result.add(
+            Finding(
+                module="usernames",
+                title="{} platformda erisim engellendi".format(len(blocked_names)),
+                value=", ".join(sorted(blocked_names)),
+                severity="info",
+                confidence="high",
+                detail="Bu platformlar otomatik istegi engelliyor (WAF / bot korumasi). "
+                       "Hesap varligi BILINMIYOR; tarayicida dogrulanmali.",
+                kind="info",
             )
-        else:
-            result.add(
-                Finding(
-                    module="usernames",
-                    title="{} bulunamadi".format(check["platform"]),
-                    value=check["url"],
-                    url=check["url"],
-                    severity="info",
-                    confidence="high" if check["state"] == "not_found" else "low",
-                    detail=check["evidence"],
-                )
-            )
+        )
 
     result.meta = {
         "platform_sayisi": len(targets),
-        "bulunan_profil": found,
-        "engellenen_platform": blocked,
-        "kontrol_baslangic": "https://www.google.com/search?q=" + quote('"{}"'.format(username)),
+        "bulunan_profil": len(found_checks),
+        "engellenen_platform": len(blocked_names),
+        "engellenen_liste": sorted(blocked_names),
+        "bulunamayan_platform": not_found,
     }
+
+    if deep and found_checks:
+        from . import deep as deep_module
+
+        deep_result = deep_module.enrich(http, username, found_checks, progress=progress)
+        result.merge(deep_result)
+        result.meta.update(deep_result.meta)
+
     result.finish()
     return result

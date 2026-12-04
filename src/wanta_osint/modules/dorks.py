@@ -98,7 +98,8 @@ def run(http, target: str, engines: List[str] = None) -> Result:
                 url=row["url"],
                 severity=severity,
                 confidence="medium",
-                detail="Sorgu motoru: {}".format(row["engine"]),
+                detail="Sorgu motoru: {} | Bu bir arama sorgusudur, sonuc degildir".format(row["engine"]),
+                kind="query",
             )
         )
     result.meta = {"dork_sayisi": len(rows), "motorlar": engines or list(ENGINES)}

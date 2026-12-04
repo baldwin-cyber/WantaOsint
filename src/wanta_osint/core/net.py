@@ -61,12 +61,14 @@ class Http:
         delay: float = 0.0,
         user_agent: Optional[str] = None,
         headers: Optional[dict] = None,
+        retries: int = 2,
     ) -> None:
         self.timeout = int(timeout or DEFAULT_TIMEOUT)
         self.proxy = proxy or ""
         self.verify = bool(verify)
         self.workers = max(1, int(workers or 1))
         self.delay = max(0.0, float(delay or 0))
+        self.retries = max(0, int(retries))
         self.user_agent = user_agent or random.choice(USER_AGENTS)
         self.extra_headers = dict(headers or {})
         self._local = threading.local()
@@ -86,9 +88,9 @@ class Http:
         if self.extra_headers:
             session.headers.update(self.extra_headers)
         retry = Retry(
-            total=2,
-            connect=2,
-            read=2,
+            total=self.retries,
+            connect=self.retries,
+            read=self.retries,
             backoff_factor=0.5,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset(["GET", "HEAD", "POST"]),
